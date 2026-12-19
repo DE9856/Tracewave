@@ -32,6 +32,20 @@ export interface VisibleGraph {
   edges: VisibleEdge[];
 }
 
+/** Narrows what the map shows. Both parts are optional and combine. */
+export interface NodeFilter {
+  /** Only files in this folder (POSIX, workspace-relative; '' = files at the root). */
+  folder?: string;
+  /** Only these nodes and the files that contain them ("only what ran"). */
+  only?: ReadonlySet<NodeId>;
+}
+
+/** Whether a POSIX workspace-relative path lies in `folder` ('' = directly at the root). */
+export function inFolder(path: string, folder: string): boolean {
+  if (folder === '') return !path.includes('/');
+  return path.startsWith(`${folder}/`);
+}
+
 export class GraphIndex {
   private readonly nodes = new Map<NodeId, MapNode>();
   private readonly children = new Map<NodeId, MapNode[]>();
@@ -104,10 +118,31 @@ export class GraphIndex {
     return expanded.has(parent.id) ? node.id : parent.id;
   }
 
-  visible(expanded: ReadonlySet<NodeId>): VisibleGraph {
-    const nodes: VisibleNode[] = [];
+  /**
+   * Folders that hold mapped files, up to `depth` levels deep, sorted. '' stands for files at
+   * the root and is listed only when there are some.
+   */
+  folders(depth = 2): string[] {
+    const folders = new Set<string>();
     for (const file of this.files()) {
-      const kids = this.childrenOf(file.id).filter((n) => !n.external);
+      const parts = file.file.split('/').slice(0, -1);
+      if (parts.length === 0) folders.add('');
+      for (let i = 1; i <= Math.min(depth, parts.length); i++) {
+        folders.add(parts.slice(0, i).join('/'));
+      }
+    }
+    return [...folders].sort();
+  }
+
+  visible(expanded: ReadonlySet<NodeId>, filter: NodeFilter = {}): VisibleGraph {
+    const nodes: VisibleNode[] = [];
+    const { folder, only } = filter;
+    for (const file of this.files()) {
+      if (folder !== undefined && !inFolder(file.file, folder)) continue;
+      const kids = this.childrenOf(file.id).filter(
+        (n) => !n.external && (only === undefined || only.has(n.id)),
+      );
+      if (only !== undefined && kids.length === 0 && !only.has(file.id)) continue;
       const isOpen = expanded.has(file.id) && kids.length > 0;
       nodes.push({
         id: file.id,
@@ -130,7 +165,13 @@ export class GraphIndex {
     }
     // Functions whose file is unknown are shown on their own.
     for (const node of this.nodes.values()) {
-      if (node.kind === 'function' && node.parent === undefined && !node.external) {
+      if (
+        node.kind === 'function' &&
+        node.parent === undefined &&
+        !node.external &&
+        (folder === undefined || inFolder(node.file, folder)) &&
+        (only === undefined || only.has(node.id))
+      ) {
         nodes.push({
           id: node.id,
           kind: 'function',
@@ -141,11 +182,13 @@ export class GraphIndex {
       }
     }
 
+    const shown = new Set(nodes.map((n) => n.id));
     const merged = new Map<string, VisibleEdge>();
     for (const edge of this.edges.values()) {
       const source = this.representative(edge.from, expanded);
       const target = this.representative(edge.to, expanded);
       if (source === undefined || target === undefined || source === target) continue;
+      if (!shown.has(source) || !shown.has(target)) continue;
       const id = edgeId(source, target);
       const weight = edge.weight ?? 1;
       const existing = merged.get(id);

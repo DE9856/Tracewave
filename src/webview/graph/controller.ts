@@ -2,12 +2,13 @@ import cytoscape from 'cytoscape';
 import fcose from 'cytoscape-fcose';
 import {
   GraphIndex,
+  type NodeFilter,
   type VisibleEdge,
   type VisibleGraph,
   type VisibleNode,
 } from '../../shared/graph-view';
 import type { MapEdge, MapNode, NodeId } from '../../shared/model';
-import type { ActivityMessage, GraphPatchMessage } from '../../shared/protocol';
+import type { ActivityMessage, GraphPatchMessage, NodeCount } from '../../shared/protocol';
 import { getState, setState } from '../vscode-api';
 import { HighlightEngine } from './highlight';
 import { buildStyle, labelWidth } from './style';
@@ -22,13 +23,38 @@ export interface MapStats {
   files: number;
   functions: number;
   edges: number;
+  /** Nodes on the map after filters. */
+  shown: number;
 }
+
+export interface ThreadInfo {
+  thread: number;
+  name: string;
+  colour: string;
+}
+
+/** View options chosen in the toolbar; saved with the webview state. */
+export interface ViewOptions {
+  heat: boolean;
+  ranOnly: boolean;
+  /** Folder filter; undefined = all folders. */
+  folder: string | undefined;
+  legend: boolean;
+}
+
+const DEFAULT_VIEW: ViewOptions = { heat: false, ranOnly: false, folder: undefined, legend: true };
 
 export interface ControllerEvents {
   onOpen(node: NodeId): void;
   onToggle(file: NodeId, expanded: boolean): void;
   onStats(stats: MapStats): void;
   onBusy(busy: boolean): void;
+  /** Folders available to the folder filter. */
+  onFolders(folders: string[]): void;
+  /** Threads seen in this run, with their colours. */
+  onThreads(threads: ThreadInfo[]): void;
+  /** Highest call count of a single node in this run. */
+  onHeatMax(max: number): void;
 }
 
 /** Saved with the webview's state so a reload or a hidden/shown panel looks the same. */
@@ -39,6 +65,20 @@ interface SavedState {
   positions: Record<NodeId, [number, number]>;
   zoom: number;
   pan: [number, number];
+  view?: Partial<ViewOptions>;
+}
+
+function savedView(raw: unknown): ViewOptions {
+  const view =
+    typeof raw === 'object' && raw !== null ? (raw as { view?: unknown }).view : undefined;
+  if (typeof view !== 'object' || view === null) return { ...DEFAULT_VIEW };
+  const v = view as Partial<Record<keyof ViewOptions, unknown>>;
+  return {
+    heat: v.heat === true,
+    ranOnly: v.ranOnly === true,
+    folder: typeof v.folder === 'string' ? v.folder : undefined,
+    legend: v.legend !== false,
+  };
 }
 
 function isSavedState(value: unknown): value is SavedState {
@@ -91,6 +131,13 @@ export class MapController {
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private large = false;
   private colors: ThemeColors;
+  private viewOptions: ViewOptions = savedView(getState());
+  /** Calls per node in this run (0 = was on a stack); its keys are what ran. */
+  private readonly heat = new Map<NodeId, number>();
+  private heatMax = 0;
+  private readonly threads = new Map<number, string>();
+  private folders: string[] = [];
+  private ranRefreshTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     container: HTMLElement,
@@ -110,8 +157,9 @@ export class MapController {
       this.cy,
       container,
       (id) => this.index.representative(id, this.expanded),
-      () => this.colors.accent,
+      () => this.colors,
     );
+    this.highlight.setHeat(this.heat, this.viewOptions.heat);
 
     // Events bubble from functions to their file, so always check the actual target.
     this.cy.on('tap', (event) => {
@@ -141,7 +189,8 @@ export class MapController {
     const fileIds = new Set(this.index.files().map((f) => f.id));
     this.expanded = new Set((saved?.expanded ?? defaultExpanded).filter((id) => fileIds.has(id)));
 
-    const visible = this.index.visible(this.expanded);
+    this.reportFolders();
+    const visible = this.index.visible(this.expanded, this.filter());
     this.setLarge(visible.nodes.length > LARGE_GRAPH);
     this.cy.batch(() => {
       this.cy.elements().remove();
@@ -161,11 +210,73 @@ export class MapController {
     for (const id of message.removeNodes ?? []) this.index.removeNode(id);
     for (const node of message.addNodes ?? []) this.index.addNode(node);
     for (const edge of message.addEdges ?? []) this.index.addEdge(edge);
+    this.reportFolders();
     this.refresh(false);
   }
 
+  get view(): ViewOptions {
+    return { ...this.viewOptions };
+  }
+
+  /** Changes view options; filters re-lay the map out. */
+  setView(change: Partial<ViewOptions>): void {
+    const before = this.viewOptions;
+    this.viewOptions = { ...before, ...change };
+    this.highlight.setHeat(this.heat, this.viewOptions.heat);
+    if (before.ranOnly !== this.viewOptions.ranOnly || before.folder !== this.viewOptions.folder) {
+      this.refresh(true);
+    } else {
+      this.saveSoon();
+    }
+  }
+
   applyActivity(activity: ActivityMessage): void {
+    let ranGrew = false;
+    let threadsChanged = false;
+    for (const stack of activity.stacks) {
+      const name = stack.name ?? `Thread ${stack.thread}`;
+      if (this.threads.get(stack.thread) !== name) {
+        this.threads.set(stack.thread, name);
+        threadsChanged = true;
+      }
+      for (const node of stack.frames) {
+        if (!this.heat.has(node)) {
+          this.heat.set(node, 0);
+          ranGrew = true;
+        }
+      }
+    }
+    for (const { node, count } of activity.touched) {
+      const before = this.heat.get(node);
+      if (before === undefined) ranGrew = true;
+      const value = (before ?? 0) + count;
+      this.heat.set(node, value);
+      if (value > this.heatMax) this.heatMax = value;
+    }
     this.highlight.apply(activity);
+    if (threadsChanged) this.reportThreads();
+    if (activity.touched.length > 0) this.events.onHeatMax(this.heatMax);
+    if (ranGrew && this.viewOptions.ranOnly) this.refreshRanSoon();
+  }
+
+  /** Replaces the call counts (run start, panel reload, replay seek). */
+  resetHeat(counts: readonly NodeCount[]): void {
+    this.heat.clear();
+    this.heatMax = 0;
+    for (const { node, count } of counts) {
+      this.heat.set(node, count);
+      if (count > this.heatMax) this.heatMax = count;
+    }
+    this.highlight.redraw();
+    this.events.onHeatMax(this.heatMax);
+    if (this.viewOptions.ranOnly) this.refreshRanSoon();
+  }
+
+  /** A new run: threads get their colours afresh. */
+  startRun(): void {
+    this.threads.clear();
+    this.highlight.threadColours.clear();
+    this.reportThreads();
   }
 
   clearActivity(): void {
@@ -223,6 +334,7 @@ export class MapController {
 
   dispose(): void {
     clearTimeout(this.saveTimer);
+    clearTimeout(this.ranRefreshTimer);
     this.layout?.stop();
     this.highlight.dispose();
     this.stopObservingTheme();
@@ -234,7 +346,7 @@ export class MapController {
   /** Syncs Cytoscape with the visible graph after expand/collapse or a patch. */
   private refresh(relayout: boolean, anchor?: NodeId): void {
     this.highlight.clear();
-    const visible = this.index.visible(this.expanded);
+    const visible = this.index.visible(this.expanded, this.filter());
     const wantedNodes = new Map(visible.nodes.map((n) => [n.id, n]));
     const wantedEdges = new Map(visible.edges.map((e) => [e.id, e]));
     let added = 0;
@@ -292,6 +404,40 @@ export class MapController {
       });
     }
     this.saveSoon();
+  }
+
+  private filter(): NodeFilter {
+    const { folder, ranOnly } = this.viewOptions;
+    const filter: NodeFilter = {};
+    if (folder !== undefined && this.folders.includes(folder)) filter.folder = folder;
+    if (ranOnly) filter.only = new Set(this.heat.keys());
+    return filter;
+  }
+
+  /** "Only what ran" shows new nodes as they run, at most about once a second. */
+  private refreshRanSoon(): void {
+    if (this.ranRefreshTimer !== undefined) return;
+    this.ranRefreshTimer = setTimeout(() => {
+      this.ranRefreshTimer = undefined;
+      this.refresh(true);
+    }, 800);
+  }
+
+  private reportFolders(): void {
+    const folders = this.index.folders();
+    if (folders.join('\n') === this.folders.join('\n')) return;
+    this.folders = folders;
+    this.events.onFolders(folders);
+  }
+
+  private reportThreads(): void {
+    this.events.onThreads(
+      [...this.threads].map(([thread, name]) => ({
+        thread,
+        name,
+        colour: this.colors.threads[this.highlight.threadColours.of(thread)] ?? this.colors.accent,
+      })),
+    );
   }
 
   private toElements(visible: VisibleGraph): cytoscape.ElementDefinition[] {
@@ -374,6 +520,7 @@ export class MapController {
       positions,
       zoom: this.cy.zoom(),
       pan: [pan.x, pan.y],
+      view: this.viewOptions,
     };
     setState(state);
   }
@@ -385,6 +532,7 @@ export class MapController {
   private restyle(): void {
     this.colors = readThemeColors();
     this.cy.style(buildStyle(this.colors));
+    this.reportThreads();
   }
 
   private reportStats(visible: VisibleGraph): void {
@@ -392,6 +540,7 @@ export class MapController {
       files: this.index.files().length,
       functions: visible.nodes.filter((n) => n.kind === 'function').length,
       edges: visible.edges.length,
+      shown: visible.nodes.length,
     });
   }
 }

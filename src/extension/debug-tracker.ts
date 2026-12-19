@@ -103,7 +103,11 @@ export class DebugTracker implements vscode.Disposable {
       for (let i = 0; i + 1 < frames.length; i++) {
         runtimeEdges.push([frames[i + 1] as NodeId, frames[i] as NodeId]);
       }
-      stacks.push({ thread: this.threadId(thread), frames });
+      stacks.push(
+        thread.name === undefined
+          ? { thread: this.threadId(thread), frames }
+          : { thread: this.threadId(thread), name: thread.name, frames },
+      );
     }
 
     const paused = threads.length > 0;

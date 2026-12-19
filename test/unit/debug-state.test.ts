@@ -49,6 +49,27 @@ describe('core/debug-state', () => {
     );
   });
 
+  it('names threads from the threads response', () => {
+    const s = new DebugState();
+    s.startSession('a', 'Launch');
+    s.onMessage('a', {
+      type: 'response',
+      command: 'threads',
+      request_seq: 3,
+      success: true,
+      body: {
+        threads: [
+          { id: 1, name: 'MainThread' },
+          { id: 2, name: 'worker' },
+        ],
+      },
+    });
+    s.onMessage('a', stopped(1));
+    s.onRequest('a', stackRequest(10, 1));
+    s.onMessage('a', stackResponse(10, [frame(100, '/w/a.js', 5)]));
+    assert.equal(s.stoppedThreads()[0]?.name, 'MainThread');
+  });
+
   it('respects linesStartAt1: false', () => {
     const s = new DebugState();
     s.startSession('a', 'x');

@@ -1,6 +1,8 @@
 import type cytoscape from 'cytoscape';
+import { heatLevel, ThreadColours } from '../../shared/activity-view';
 import { edgeId, type NodeId } from '../../shared/model';
 import type { ActivityMessage } from '../../shared/protocol';
+import type { ThemeColors } from './theme';
 
 export const FADE_MS = 1500;
 
@@ -15,14 +17,20 @@ const GLOW_PAD = 5;
  * - top frame of each stack: strong glow and ring ("active")
  * - other frames: ring ("on stack"); edges between consecutive frames: animated dashes
  * - every node that ran glows, fading to nothing over FADE_MS
+ * - each thread has its own colour; with the heatmap on, nodes are tinted by call count
  */
 export class HighlightEngine {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly lastSeen = new Map<NodeId, number>();
-  private active = new Set<NodeId>();
-  private onStack = new Set<NodeId>();
-  private stackEdges: [NodeId, NodeId][] = [];
+  /** Colour index of the thread a node last ran on. */
+  private readonly lastColour = new Map<NodeId, number>();
+  private active = new Map<NodeId, number>();
+  private onStack = new Map<NodeId, number>();
+  private stackEdges: { from: NodeId; to: NodeId; colour: number }[] = [];
+  readonly threadColours = new ThreadColours();
+  private heat: ReadonlyMap<NodeId, number> = new Map();
+  private heatOn = false;
   private dashOffset = 0;
   private frame = 0;
   private draws = 0;
@@ -35,7 +43,7 @@ export class HighlightEngine {
     container: HTMLElement,
     /** Maps any node id to the visible node standing in for it. */
     private readonly resolve: (id: NodeId) => NodeId | undefined,
-    private readonly accent: () => string,
+    private readonly colors: () => ThemeColors,
   ) {
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'activity-overlay';
@@ -53,11 +61,12 @@ export class HighlightEngine {
 
   apply(activity: Pick<ActivityMessage, 'stacks' | 'touched'>): void {
     const now = performance.now();
-    const active = new Set<NodeId>();
-    const onStack = new Set<NodeId>();
-    const edges = new Map<string, [NodeId, NodeId]>();
+    const active = new Map<NodeId, number>();
+    const onStack = new Map<NodeId, number>();
+    const edges = new Map<string, { from: NodeId; to: NodeId; colour: number }>();
 
     for (const stack of activity.stacks) {
+      const colour = this.threadColours.of(stack.thread);
       const frames: NodeId[] = [];
       for (const id of stack.frames) {
         const rep = this.resolve(id);
@@ -65,22 +74,25 @@ export class HighlightEngine {
         if (rep !== undefined && rep !== frames[frames.length - 1]) frames.push(rep);
       }
       const [top, ...rest] = frames;
-      if (top !== undefined) active.add(top);
-      for (const id of rest) onStack.add(id);
+      // Earlier stacks (the chosen or main thread) win when threads share a node.
+      if (top !== undefined && !active.has(top)) active.set(top, colour);
+      for (const id of rest) if (!onStack.has(id)) onStack.set(id, colour);
       for (let i = 0; i + 1 < frames.length; i++) {
         const callee = frames[i];
         const caller = frames[i + 1];
-        if (callee !== undefined && caller !== undefined) {
-          edges.set(edgeId(caller, callee), [caller, callee]);
+        const id = callee !== undefined && caller !== undefined ? edgeId(caller, callee) : '';
+        if (callee !== undefined && caller !== undefined && !edges.has(id)) {
+          edges.set(id, { from: caller, to: callee, colour });
         }
       }
+      for (const id of frames) this.lastColour.set(id, colour);
     }
-    for (const id of active) onStack.delete(id);
+    for (const id of active.keys()) onStack.delete(id);
     for (const { node } of activity.touched) {
       const rep = this.resolve(node);
       if (rep !== undefined) this.lastSeen.set(rep, now);
     }
-    for (const id of active) this.lastSeen.set(id, now);
+    for (const id of active.keys()) this.lastSeen.set(id, now);
 
     this.active = active;
     this.onStack = onStack;
@@ -101,6 +113,17 @@ export class HighlightEngine {
     this.active.clear();
     this.onStack.clear();
     this.stackEdges = [];
+    this.schedule();
+  }
+
+  /** Call counts to tint nodes by (read on every draw; call `redraw` after changing them). */
+  setHeat(heat: ReadonlyMap<NodeId, number>, on: boolean): void {
+    this.heat = heat;
+    this.heatOn = on;
+    this.schedule();
+  }
+
+  redraw(): void {
     this.schedule();
   }
 
@@ -130,31 +153,36 @@ export class HighlightEngine {
     const ctx = this.ctx;
     const now = performance.now();
     const zoom = this.cy.zoom();
-    const accent = this.accent();
+    const colors = this.colors();
+    const colour = (index: number | undefined): string =>
+      colors.threads[index ?? 0] ?? colors.accent;
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     let animating = false;
 
-    // Stack edges first, so node glows sit on top of their ends.
+    // Heat underneath everything else.
+    if (this.heatOn && this.heat.size > 0) this.drawHeat(colors.heat, zoom);
+
+    // Stack edges next, so node glows sit on top of their ends.
     if (this.stackEdges.length > 0) {
       if (!this.reduceMotion) {
         this.dashOffset = (this.dashOffset - 0.6) % 1000;
         animating = true;
       }
       ctx.save();
-      ctx.strokeStyle = accent;
       ctx.lineWidth = Math.max(1.5, 2.5 * zoom);
       ctx.setLineDash([6 * zoom + 2, 4 * zoom + 2]);
       ctx.lineDashOffset = this.dashOffset;
-      ctx.beginPath();
-      for (const [from, to] of this.stackEdges) {
+      for (const { from, to, colour: index } of this.stackEdges) {
         const edge = this.cy.getElementById(edgeId(from, to));
         if (edge.empty() || !edge.isEdge()) continue;
         const a = edge.renderedSourceEndpoint();
         const b = edge.renderedTargetEndpoint();
+        ctx.strokeStyle = colour(index);
+        ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
+        ctx.stroke();
       }
-      ctx.stroke();
       ctx.restore();
     }
 
@@ -167,12 +195,12 @@ export class HighlightEngine {
       }
       if (isActive) continue; // drawn last, on top
       animating = true;
-      this.glow(id, accent, zoom, heat);
+      this.glow(id, colour(this.lastColour.get(id)), zoom, heat);
     }
-    for (const id of this.onStack) {
-      if (!this.active.has(id)) this.ring(id, accent, zoom);
+    for (const [id, index] of this.onStack) {
+      if (!this.active.has(id)) this.ring(id, colour(index), zoom);
     }
-    for (const id of this.active) this.highlightActive(id, accent, zoom);
+    for (const [id, index] of this.active) this.highlightActive(id, colour(index), zoom);
 
     if (animating) this.schedule();
   };
@@ -181,6 +209,33 @@ export class HighlightEngine {
     const ele = this.cy.getElementById(id);
     if (ele.empty() || !ele.isNode() || !ele.visible()) return undefined;
     return ele.renderedBoundingBox({ includeLabels: false, includeOverlays: false });
+  }
+
+  /** Tints every node that ran by its call count (summed into collapsed files). */
+  private drawHeat(color: string, zoom: number): void {
+    const sums = new Map<NodeId, number>();
+    for (const [id, count] of this.heat) {
+      const rep = this.resolve(id);
+      if (rep !== undefined) sums.set(rep, (sums.get(rep) ?? 0) + count);
+    }
+    let max = 0;
+    for (const value of sums.values()) max = Math.max(max, value);
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.fillStyle = color;
+    for (const [id, value] of sums) {
+      const level = heatLevel(value, max);
+      if (level <= 0) continue;
+      const bb = this.box(id);
+      if (!bb) continue;
+      // Translucent, so labels stay readable; expanded files only get a light tint.
+      const ele = this.cy.getElementById(id);
+      const parentBox = ele.isParent();
+      ctx.globalAlpha = (parentBox ? 0.08 : 0.12) + (parentBox ? 0.12 : 0.5) * level;
+      roundedBox(ctx, bb, 0, 4 * zoom);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   /** Fading trail: a soft, thin glow whose strength is `heat` (0..1). */

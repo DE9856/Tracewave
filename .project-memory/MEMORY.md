@@ -6,12 +6,12 @@ Asked about the project's past? If the answer isn't below or in a topic file, se
 Tracewave: VS Code extension ("See your code run"): project call map + live execution glow. TS + esbuild, Svelte 5 + Cytoscape webview, stdlib Python tracer in `python/`. Conventions and commands: `CLAUDE.md`; full plan: `PLAN.md` (repo root).
 
 ## Current work
-- Goal: phase 4 (Python live mode) built; user to check with F5.
-- Plan: `.project-memory/PLAN.md`, step 2 of 5 next
-- Done: phases 0-3 committed (last cdeefbb); phase 4 + built-in Python ast mapper (uncommitted): 55 unit, 17 py, 9 integration.
-- In progress: nothing running. Phase 4 uncommitted (user commits).
-- Next: 1. user F5 check: map fills via built-in mapper (~25 s), live glow on main.py and py-threads 2. user commits phase 4 3. phase 5 when the user says go.
-- Blockers / open questions: overhead target (6-8x on call loops vs sampling mode); activate on debug start?; publisher ID. (User's Pylance gives no symbols; built-in mapper covers it.)
+- Goal: phase 5 (polish + publish) built; user to check with F5.
+- Plan: `.project-memory/PLAN.md`, step 5 of 5 (last)
+- Done: phases 0-4 committed (last 713d40d); phase 5 uncommitted: heatmap, thread colours + legend, filters, record/replay, icon/README/vsix. 71 unit, 17 py, 10 integration.
+- In progress: nothing running. Phase 5 uncommitted (user commits).
+- Next: 1. user F5 check (heatmap, legend, filters, Replay last run, save/open recording) 2. user commits phase 5 3. user: demo GIF, publisher ID + repository URL into package.json, then vsce/ovsx publish.
+- Blockers / open questions: publisher ID; GitHub repository URL; activate on debug start? (debug mode needs the map opened first); sampling mode for lower overhead (later).
 - Updated: 2026-12-19, Claude
 
 ## Rules & gotchas

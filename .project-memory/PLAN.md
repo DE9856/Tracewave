@@ -6,8 +6,8 @@ Created 2026-12-19 · Updated 2026-12-19
 - [x] 1. Webview: Cytoscape + fcose, hardcoded graph, click-to-open, demo activity glow/fade
 - [x] 2. Static map from language servers (symbols + call hierarchy), file-level view, per-file cache (verified by the user 2026-12-19)
 - [x] 3. Debug mode via DAP tracker (stack → nodes, glow, follow activeStackItem) (verified by the user 2026-12-19)
-- [ ] 4. Live mode for Python (stdlib tracer, TCP + token, Pseudoterminal launcher) (code + tests done 2026-12-19; user F5 check pending)
-- [ ] 5. Polish: heatmap, record/replay timeline, thread colours, publish (vsce + ovsx)
+- [x] 4. Live mode for Python (stdlib tracer, TCP + token, Pseudoterminal launcher) (committed 713d40d, with the built-in Python mapper)
+- [ ] 5. Polish: heatmap, record/replay timeline, thread colours, publish (vsce + ovsx) (5.1-5.4 done + packaging 2026-12-19; user: F5 check, GIF, publisher ID, repo URL, publish)
 
 ## Constraints and decisions
 - Repo root = this folder; user does git init and all GitHub work, Claude never pushes.

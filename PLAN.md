@@ -158,11 +158,18 @@ Overhead (`npm run bench:py`, best of 3, Windows, includes start-up): tight proj
 Built-in Python mapper (added in phase 4, user's choice, 2026-12-19): when no language server gives symbols for `.py` files (VSCodium has no Pylance; here Pylance gave none at all), `python/tracewave_tracer/static_map.py` (stdlib `ast`) maps them: functions with ranges, calls resolved by name (local/nested, module, absolute and relative imports, `self.m()` through project base classes, `module.f()`, `Class.m()`, `obj.m()` only when the method name is unique). A file type stays on the fallback until Refresh Map. Tests: 2 Python tests, 1 unit test (output guard), py-basic integration test (no Python language server in tests): result equals the hand-written graph.
 
 ### Phase 5: Polish and publish
-- [ ] 5.1 Heatmap mode (call counts on a colour scale).
-- [ ] 5.2 Record a run to `.tracewave.jsonl` (graph snapshot + events); replay it with `Timeline.svelte` (play, pause, scrub, speed).
-- [ ] 5.3 Thread colours and a legend.
-- [ ] 5.4 Filters (by folder, "only nodes that ran") and a pass over the settings.
-- [ ] 5.5 Icon, README with a GIF, marketplace metadata; `vsce package` + `ovsx publish`. The user owns the publisher accounts and runs the publish step.
+- [x] 5.1 Heatmap mode (call counts on a colour scale).
+- [x] 5.2 Record a run to `.tracewave.jsonl` (graph snapshot + events); replay it with `Timeline.svelte` (play, pause, scrub, speed).
+- [x] 5.3 Thread colours and a legend.
+- [x] 5.4 Filters (by folder, "only nodes that ran") and a pass over the settings.
+- [ ] 5.5 Icon, README with a GIF, marketplace metadata; `vsce package` + `ovsx publish`. The user owns the publisher accounts and runs the publish step. (Done: icon, README, changelog, metadata, `npm run package`. Left for the user: demo GIF, publisher ID, repository URL, publishing.)
+
+Result (2026-12-19):
+- Heatmap and thread colours are drawn on the overlay canvas (no Cytoscape restyle); counts live in MapHost so a reloaded panel gets them back (`heat/reset`). Heat is log-scaled, summed into collapsed files.
+- Every live run, debug session and demo is recorded in memory (`tracewave.recordRuns`); the map snapshot is taken at the end so runtime edges are included. `ReplayPlayer` (core, injected clock) plays, pauses, seeks (counts before a 1.5 s trail window + the trail as entries = counts at t) and scales speed 0.25-8x. Replay shows the recording's own map; closing it restores the workspace map and the last run's counts.
+- Filters: folder (depth 2) and "only what ran" in `GraphIndex.visible`; edges to hidden nodes are dropped. View options persist in webview state.
+- Tests: 71 unit, 17 Python, integration: live run recorded, saved, reopened and replayed at 8x gives the same call counts as the live run.
+- `npm run package` → tracewave-0.1.0.vsix (18 files, 270 KB); installs into a clean VS Code 1.151.1.
 
 **Done when** replaying a recording reproduces the run; the `.vsix` installs and works on clean VS Code and VSCodium on both operating systems.
 

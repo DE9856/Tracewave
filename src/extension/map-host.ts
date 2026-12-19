@@ -1,10 +1,14 @@
 import type * as vscode from 'vscode';
 import { diffGraphs, isEmptyPatch } from '../core/graph-diff';
+import { RunRecorder, type RecordedMode, type Recording } from '../core/recording';
 import { edgeId, type Graph, type MapEdge, type MapNode, type NodeId } from '../shared/model';
 import {
   PROTOCOL_VERSION,
   type ActivityMessage,
   type MapStatusMessage,
+  type NodeCount,
+  type ReplayControlMessage,
+  type ReplayStateMessage,
   type RunMode,
   type WebviewToExt,
 } from '../shared/protocol';
@@ -14,6 +18,14 @@ import { openNode } from './open-node';
 
 export type MapStatus = 'closed' | 'loading' | 'connected';
 type MapProgress = Omit<MapStatusMessage, 'type'>;
+export type ReplayState = Omit<ReplayStateMessage, 'type'>;
+
+const RECORDED_MODES: ReadonlySet<RunMode> = new Set<RecordedMode>(['live', 'debug', 'demo']);
+
+export interface MapHostOptions {
+  /** Whether runs are recorded for replay (read when a run starts). */
+  recordRuns(): boolean;
+}
 
 /**
  * Owns what the map shows (graph, run state, mapping progress) independently of the panel, which
@@ -27,7 +39,7 @@ export class MapHost {
   private graph: Graph = { nodes: [], edges: [] };
   private nodesById = new Map<NodeId, MapNode>();
   private expanded: NodeId[] = [];
-  private source: 'static' | 'demo' = 'static';
+  private source: 'static' | 'demo' | 'replay' = 'static';
   private staticGraph: Graph = { nodes: [], edges: [] };
   private staticExpanded: NodeId[] = [];
   private runState: { mode: RunMode; label?: string } = { mode: 'idle' };
@@ -37,8 +49,56 @@ export class MapHost {
   /** Calls seen at runtime that the static map lacks; kept across static re-maps. */
   private readonly runtimeEdges = new Map<string, MapEdge>();
   private lastFps: number | undefined;
+  /** Calls per node in the current (or last) run; 0 = on a stack but no entry counted. */
+  private heat = new Map<NodeId, number>();
+  private recorder: RunRecorder | undefined;
+  private recording: Recording | undefined;
+  private replayState: ReplayState = {
+    active: false,
+    available: false,
+    t: 0,
+    duration: 0,
+    playing: false,
+    speed: 1,
+    label: '',
+  };
+  private readonly recordingListeners: ((recording: Recording) => void)[] = [];
+  private readonly runListeners: (() => void)[] = [];
+  private replayHandler: ((message: ReplayControlMessage) => void) | undefined;
 
-  constructor(private readonly extensionUri: vscode.Uri) {}
+  constructor(
+    private readonly extensionUri: vscode.Uri,
+    private readonly options: MapHostOptions = { recordRuns: () => true },
+  ) {}
+
+  /** The last recorded run, if any. */
+  get lastRecording(): Recording | undefined {
+    return this.recording;
+  }
+
+  get runMode(): RunMode {
+    return this.runState.mode;
+  }
+
+  /** Call counts of the current or last run. */
+  get heatCounts(): ReadonlyMap<NodeId, number> {
+    return this.heat;
+  }
+
+  /** Called with each finished recording. */
+  onRecording(listener: (recording: Recording) => void): void {
+    this.recordingListeners.push(listener);
+  }
+
+  /** Called just before a live, debug or demo run starts (e.g. to close a replay). */
+  onWillRun(listener: () => void): void {
+    this.runListeners.push(listener);
+  }
+
+  /** Receives the timeline's controls. */
+  setReplayHandler(handler: (message: ReplayControlMessage) => void): void {
+    this.replayHandler = handler;
+  }
 
   get status(): MapStatus {
     if (!this.panel) return 'closed';
@@ -94,10 +154,17 @@ export class MapHost {
     if (!isEmptyPatch(patch) && this.connected) this.panel?.post({ type: 'graph/patch', ...patch });
   }
 
-  /** Switches back to the workspace map (after a demo graph). */
+  /** Switches back to the workspace map (after a demo graph or a replay). */
   showStatic(): void {
+    if (this.source === 'static') return;
     this.source = 'static';
     this.replaceGraph(this.staticGraph, this.staticExpanded);
+  }
+
+  /** Shows a recording's map snapshot for replay. */
+  showReplay(graph: Graph, expanded: NodeId[]): void {
+    this.source = 'replay';
+    this.replaceGraph(graph, expanded);
   }
 
   /** Shows a demo or synthetic graph instead of the workspace map (dev commands). */
@@ -145,12 +212,37 @@ export class MapHost {
   }
 
   setRunState(mode: RunMode, label?: string): void {
+    const previous = this.runState.mode;
+    if (previous === 'idle' && RECORDED_MODES.has(mode)) this.startRun(mode, label ?? mode);
+    if (mode === 'idle' && previous !== 'idle') this.finishRun();
     this.runState = label === undefined ? { mode } : { mode, label };
     if (this.connected) this.panel?.post({ type: 'run/state', ...this.runState });
   }
 
   postActivity(activity: Omit<ActivityMessage, 'type'>): void {
+    for (const stack of activity.stacks) {
+      for (const node of stack.frames) if (!this.heat.has(node)) this.heat.set(node, 0);
+    }
+    for (const { node, count } of activity.touched) {
+      this.heat.set(node, (this.heat.get(node) ?? 0) + count);
+    }
+    this.recorder?.add(performance.now(), activity.stacks, activity.touched);
     if (this.connected) this.panel?.post({ type: 'activity', ...activity });
+  }
+
+  /** Replaces the run's call counts (a replay seeking, or restoring after a replay). */
+  resetHeat(counts: readonly NodeCount[] | ReadonlyMap<NodeId, number>): void {
+    this.heat = new Map(
+      counts instanceof Map
+        ? counts
+        : (counts as readonly NodeCount[]).map((c) => [c.node, c.count] as const),
+    );
+    if (this.connected) this.panel?.post({ type: 'heat/reset', counts: this.heatList() });
+  }
+
+  setReplayState(state: Partial<ReplayState>): void {
+    this.replayState = { ...this.replayState, ...state };
+    if (this.connected) this.panel?.post({ type: 'replay/state', ...this.replayState });
   }
 
   /** Shows the map and centres a node, once the webview is ready. */
@@ -173,6 +265,35 @@ export class MapHost {
 
   dispose(): void {
     this.panel?.dispose();
+  }
+
+  private startRun(mode: RunMode, label: string): void {
+    for (const listener of this.runListeners) listener();
+    this.resetHeat([]);
+    this.recorder = this.options.recordRuns()
+      ? new RunRecorder(
+          { created: new Date().toISOString(), mode: mode as RecordedMode, label },
+          performance.now(),
+        )
+      : undefined;
+  }
+
+  private finishRun(): void {
+    const recorder = this.recorder;
+    this.recorder = undefined;
+    // Runs that never showed anything (e.g. a debug session that never paused) aren't kept.
+    if (!recorder || recorder.frameCount === 0) return;
+    // The map as it is now: it includes the calls first seen during the run.
+    this.recording = recorder.finish(performance.now(), this.graph, this.expanded);
+    if (this.recording.truncated) {
+      log.warn('The recording reached its size limit; the rest of the run was not recorded.');
+    }
+    this.setReplayState({ available: true });
+    for (const listener of this.recordingListeners) listener(this.recording);
+  }
+
+  private heatList(): NodeCount[] {
+    return [...this.heat].map(([node, count]) => ({ node, count }));
   }
 
   private withRuntimeEdges(graph: Graph): Graph {
@@ -229,6 +350,8 @@ export class MapHost {
         this.panel?.post({ type: 'map/status', ...this.mapProgress });
         this.sendGraph();
         this.panel?.post({ type: 'run/state', ...this.runState });
+        this.panel?.post({ type: 'heat/reset', counts: this.heatList() });
+        this.panel?.post({ type: 'replay/state', ...this.replayState });
         if (this.pendingReveal !== undefined) {
           this.panel?.post({ type: 'reveal', node: this.pendingReveal });
           this.pendingReveal = undefined;
@@ -246,6 +369,9 @@ export class MapHost {
         break;
       case 'log':
         log[message.level](`[webview] ${message.msg}`);
+        break;
+      default:
+        this.replayHandler?.(message);
         break;
     }
   }

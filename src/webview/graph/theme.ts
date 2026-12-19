@@ -11,6 +11,10 @@ export interface ThemeColors {
   functionBorder: string;
   edge: string;
   accent: string;
+  /** One colour per thread (THREAD_COLOURS); the first is `accent`. */
+  threads: string[];
+  /** Heatmap fill. */
+  heat: string;
   focus: string;
   fontFamily: string;
 }
@@ -49,6 +53,14 @@ export function readThemeColors(): ThemeColors {
     functionBorder: cssColor(['--vscode-contrastBorder', '--vscode-widget-border'], '#4a4a4a'),
     edge: cssColor(['--vscode-descriptionForeground'], '#8a8a8a'),
     accent: cssColor(['--vscode-charts-orange'], '#f2a33a'),
+    threads: [
+      cssColor(['--vscode-charts-orange'], '#f2a33a'),
+      cssColor(['--vscode-charts-blue'], '#3794ff'),
+      cssColor(['--vscode-charts-green'], '#89d185'),
+      cssColor(['--vscode-charts-purple'], '#b180d7'),
+      cssColor(['--vscode-charts-yellow'], '#cca700'),
+    ],
+    heat: cssColor(['--vscode-charts-red'], '#f14c4c'),
     focus: cssColor(['--vscode-focusBorder'], '#007fd4'),
     fontFamily: style.getPropertyValue('--vscode-font-family').trim() || 'sans-serif',
   };

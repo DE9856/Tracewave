@@ -16,6 +16,8 @@ export interface DapFrame {
 export interface StoppedThread {
   session: string;
   thread: number;
+  /** From the adapter's `threads` response, when seen. */
+  name?: string;
   frames: DapFrame[];
 }
 
@@ -32,6 +34,7 @@ interface SessionState {
   linesStartAt1: boolean;
   /** The last stop paused every thread, so stacks of threads not seen yet are valid too. */
   allStopped: boolean;
+  threadNames: Map<number, string>;
 }
 
 /** Requests after which the debuggee runs again: their threads' stacks are no longer valid. */
@@ -80,6 +83,7 @@ export class DebugState {
       pending: new Map(),
       linesStartAt1: true,
       allStopped: false,
+      threadNames: new Map(),
     });
     this.version++;
   }
@@ -123,13 +127,27 @@ export class DebugState {
     const result: StoppedThread[] = [];
     for (const [session, state] of this.sessions) {
       for (const [thread, frames] of state.stopped) {
-        if (frames.length > 0) result.push({ session, thread, frames });
+        if (frames.length === 0) continue;
+        const name = state.threadNames.get(thread);
+        result.push(
+          name === undefined ? { session, thread, frames } : { session, thread, name, frames },
+        );
       }
     }
     return result;
   }
 
   private onResponse(state: SessionState, message: Json): void {
+    if (message['command'] === 'threads' && message['success'] === true) {
+      const body = isRecord(message['body']) ? message['body'] : {};
+      for (const t of Array.isArray(body['threads']) ? body['threads'] : []) {
+        const id = isRecord(t) ? num(t['id']) : undefined;
+        if (id !== undefined && isRecord(t) && typeof t['name'] === 'string') {
+          state.threadNames.set(id, t['name']);
+        }
+      }
+      return;
+    }
     if (message['command'] !== 'stackTrace') return;
     const seq = num(message['request_seq']);
     const pending = seq === undefined ? undefined : state.pending.get(seq);

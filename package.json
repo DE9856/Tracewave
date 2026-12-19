@@ -2,9 +2,14 @@
   "name": "tracewave",
   "displayName": "Tracewave",
   "description": "See your code run: a map of your project that lights up the code as it executes.",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "publisher": "tracewave",
   "license": "MIT",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#1c1e24",
+    "theme": "dark"
+  },
   "private": true,
   "engines": {
     "vscode": "^1.90.0"
@@ -57,6 +62,30 @@
         "icon": "$(debug-stop)"
       },
       {
+        "command": "tracewave.replayLastRun",
+        "title": "Replay Last Run",
+        "category": "Tracewave",
+        "icon": "$(history)"
+      },
+      {
+        "command": "tracewave.saveRecording",
+        "title": "Save Last Run as Recording…",
+        "category": "Tracewave",
+        "icon": "$(save)"
+      },
+      {
+        "command": "tracewave.openRecording",
+        "title": "Open Recording…",
+        "category": "Tracewave",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "tracewave.closeReplay",
+        "title": "Close Replay",
+        "category": "Tracewave",
+        "icon": "$(close)"
+      },
+      {
         "command": "tracewave.dev.demoActivity",
         "title": "Demo Activity (toggle)",
         "category": "Tracewave (dev)"
@@ -80,6 +109,18 @@
         {
           "command": "tracewave.stopLive",
           "when": "tracewave.liveRunning"
+        },
+        {
+          "command": "tracewave.replayLastRun",
+          "when": "tracewave.hasRecording"
+        },
+        {
+          "command": "tracewave.saveRecording",
+          "when": "tracewave.hasRecording"
+        },
+        {
+          "command": "tracewave.closeReplay",
+          "when": "tracewave.replaying"
         }
       ],
       "editor/context": [
@@ -98,6 +139,11 @@
           "command": "tracewave.runLive",
           "when": "resourceLangId == python",
           "group": "navigation@91"
+        },
+        {
+          "command": "tracewave.openRecording",
+          "when": "resourceFilename =~ /\\.tracewave\\.jsonl$/",
+          "group": "navigation@92"
         }
       ],
       "editor/title": [
@@ -119,7 +165,8 @@
         "tracewave.include": {
           "type": "string",
           "default": "**/*.{py,ts,tsx,js,jsx,mjs,cjs,go,rs,java,c,cc,cpp,h,hpp,cs,rb,php,kt,swift}",
-          "markdownDescription": "Glob (relative to the workspace folder) of the files to put on the map."
+          "markdownDescription": "Glob (relative to the workspace folder) of the files to put on the map. Functions and calls come from each language's language server; Python files also work without one.",
+          "order": 0
         },
         "tracewave.exclude": {
           "type": "array",
@@ -138,34 +185,46 @@
             "**/*.min.js",
             "**/*.d.ts"
           ],
-          "markdownDescription": "Globs left off the map, on top of `#files.exclude#`."
+          "markdownDescription": "Globs left off the map, on top of `#files.exclude#`.",
+          "order": 1
         },
         "tracewave.maxFiles": {
           "type": "number",
           "default": 2000,
           "minimum": 1,
-          "markdownDescription": "The most files mapped. Above this the map shows the first ones and warns."
+          "markdownDescription": "The most files mapped. Above this the map shows the first ones and warns.",
+          "order": 2
         },
         "tracewave.expandAllBelow": {
           "type": "number",
           "default": 150,
           "minimum": 0,
-          "markdownDescription": "Open the map with every file expanded when it has at most this many functions; larger maps start at file level."
+          "markdownDescription": "Open the map with every file expanded when it has at most this many functions; larger maps start at file level.",
+          "order": 3
         },
         "tracewave.followActive": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "While debugging, centre the map on the function where execution is paused (expanding its file if needed)."
+          "markdownDescription": "While debugging, centre the map on the function where execution is paused, expanding its file if needed.",
+          "order": 4
         },
         "tracewave.pythonPath": {
           "type": "string",
           "default": "",
-          "markdownDescription": "Python interpreter for **Run with Live Map**. Empty: the interpreter selected in the Python extension, else `py -3` (Windows) or `python3`."
+          "markdownDescription": "Python interpreter for **Run with Live Map**. Empty: the interpreter selected in the Python extension, else `py -3` (Windows) or `python3`.",
+          "order": 5
         },
         "tracewave.liveLineHighlight": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "During a live run, highlight the line that is running in the editor."
+          "markdownDescription": "During a live run, highlight the line that is running in the editor.",
+          "order": 6
+        },
+        "tracewave.recordRuns": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Keep the last live run, debug session or demo in memory, so it can be replayed (**Tracewave: Replay Last Run**) or saved as a `.tracewave.jsonl` recording.",
+          "order": 7
         }
       }
     }
@@ -181,8 +240,9 @@
     "test:integration": "node esbuild.mjs && node esbuild.mjs --tests && vscode-test",
     "test:py": "node scripts/test-py.mjs",
     "test": "npm run test:unit && npm run test:py && npm run test:integration",
-    "package": "vsce package --no-dependencies",
-    "bench:py": "node scripts/test-py.mjs --bench"
+    "package": "vsce package --no-dependencies --allow-missing-repository",
+    "bench:py": "node scripts/test-py.mjs --bench",
+    "make-icon": "node scripts/make-icon.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

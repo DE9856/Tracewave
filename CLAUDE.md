@@ -11,6 +11,7 @@ VS Code extension that maps a project and lights up running code. Full plan and 
 - TRACEWAVE_PERF=1 npm run test:integration   also runs the render-rate check (2,100-node graph + demo)
 - npm run test:py             tracer tests (python/ on PYTHONPATH); pick the interpreter with TRACEWAVE_PYTHON
 - npm run bench:py            tracer overhead on test/fixtures/py-bench (honours TRACEWAVE_PYTHON)
+- npm run make-icon           redraw media/icon.png (scripts/make-icon.mjs, no dependencies)
 - npm test                    all of the above
 - npm run package             vsce package → .vsix
 - F5 "Run Extension"          Extension Development Host
@@ -44,6 +45,10 @@ VS Code extension that maps a project and lights up running code. Full plan and 
 
 ## Gotchas
 - TypeScript is pinned to ~6.0: typescript-eslint does not support TS 7 yet.
+- vsce rejects relative links and images in README.md (even inside HTML comments) until package.json has a
+  `repository`; `npm run package` passes --allow-missing-repository until then.
+- Run state drives recording: MapHost starts a recording on idle → live/debug/demo and keeps it on → idle.
+  Replay mode is never recorded.
 - Unit and integration tests are bundled by `node esbuild.mjs --tests` into out/test (cleared first), then run by mocha / vscode-test.
 - Integration tests for a fixture live in test/integration/<fixture>/; .vscode-test.mjs runs one VS Code per fixture.
   Extensions are disabled there, so only built-in language servers (TypeScript) produce a static map.

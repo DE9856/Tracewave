@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { RunMode } from '../../shared/protocol';
-  import type { MapStats } from '../graph/controller';
+  import type { MapStats, ViewOptions } from '../graph/controller';
 
   let {
     mode,
@@ -9,10 +9,15 @@
     busy,
     fps,
     connection,
+    view,
+    folders,
+    canReplay,
     onfit,
     onrelayout,
     onexpand,
     oncollapse,
+    onview,
+    onreplay,
   }: {
     mode: RunMode;
     label: string;
@@ -20,11 +25,19 @@
     busy: boolean;
     fps: number | undefined;
     connection: string;
+    view: ViewOptions;
+    folders: string[];
+    canReplay: boolean;
     onfit: () => void;
     onrelayout: () => void;
     onexpand: () => void;
     oncollapse: () => void;
+    onview: (change: Partial<ViewOptions>) => void;
+    onreplay: () => void;
   } = $props();
+
+  const ALL = '\u0000all';
+  const folderLabel = (folder: string): string => (folder === '' ? '(root files)' : `${folder}/`);
 </script>
 
 <header class="toolbar">
@@ -37,6 +50,46 @@
       Expand all
     </button>
     <button type="button" onclick={oncollapse} title="Show files only">Collapse all</button>
+  </div>
+
+  <div class="group" role="group" aria-label="View">
+    <button
+      type="button"
+      aria-pressed={view.heat}
+      onclick={() => onview({ heat: !view.heat })}
+      title="Tint functions by how often they were called in the current or last run"
+    >
+      Heatmap
+    </button>
+    <button
+      type="button"
+      aria-pressed={view.ranOnly}
+      onclick={() => onview({ ranOnly: !view.ranOnly })}
+      title="Show only the functions that ran in the current or last run"
+    >
+      Only what ran
+    </button>
+    {#if folders.length > 1}
+      <select
+        aria-label="Folder"
+        title="Show only the files in one folder"
+        value={view.folder !== undefined && folders.includes(view.folder) ? view.folder : ALL}
+        onchange={(e) => {
+          const value = e.currentTarget.value;
+          onview({ folder: value === ALL ? undefined : value });
+        }}
+      >
+        <option value={ALL}>All folders</option>
+        {#each folders as folder (folder)}
+          <option value={folder}>{folderLabel(folder)}</option>
+        {/each}
+      </select>
+    {/if}
+    {#if canReplay}
+      <button type="button" onclick={onreplay} title="Replay the last run on its map">
+        Replay last run
+      </button>
+    {/if}
   </div>
 
   <p class="stats">
@@ -55,14 +108,14 @@
 <style>
   .toolbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.75rem;
+    gap: 0.4rem 0.75rem;
     padding: 0.35rem 0.6rem;
     border-bottom: 1px solid var(--vscode-panel-border, transparent);
     background: var(--vscode-sideBar-background, var(--vscode-editor-background));
     font-size: 0.92em;
     white-space: nowrap;
-    overflow: hidden;
   }
 
   .group {
@@ -70,7 +123,8 @@
     gap: 0.25rem;
   }
 
-  button {
+  button,
+  select {
     padding: 0.2rem 0.55rem;
     border: 1px solid var(--vscode-button-border, transparent);
     border-radius: 2px;
@@ -80,11 +134,27 @@
     cursor: pointer;
   }
 
+  select {
+    color: var(--vscode-dropdown-foreground);
+    background: var(--vscode-dropdown-background);
+    border-color: var(--vscode-dropdown-border, transparent);
+  }
+
   button:hover:not(:disabled) {
     background: var(--vscode-button-secondaryHoverBackground);
   }
 
-  button:focus-visible {
+  button[aria-pressed='true'] {
+    color: var(--vscode-button-foreground);
+    background: var(--vscode-button-background);
+  }
+
+  button[aria-pressed='true']:hover {
+    background: var(--vscode-button-hoverBackground);
+  }
+
+  button:focus-visible,
+  select:focus-visible {
     outline: 1px solid var(--vscode-focusBorder);
     outline-offset: 1px;
   }
@@ -114,7 +184,8 @@
 
   .run[data-mode='demo'],
   .run[data-mode='live'],
-  .run[data-mode='debug'] {
+  .run[data-mode='debug'],
+  .run[data-mode='replay'] {
     color: var(--vscode-foreground);
   }
 

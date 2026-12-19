@@ -1,6 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { pyBasicGraph } from '../../src/core/demo';
-import { GraphIndex } from '../../src/shared/graph-view';
+import { GraphIndex, inFolder } from '../../src/shared/graph-view';
+import { heatLevel, ThreadColours, THREAD_COLOURS } from '../../src/shared/activity-view';
 import { edgeId, type MapEdge, type MapNode } from '../../src/shared/model';
 
 const file = (id: string): MapNode => ({ id, kind: 'file', file: id, name: id });
@@ -110,5 +111,106 @@ describe('shared/graph-view', () => {
     }
     const view = new GraphIndex(graph).visible(new Set());
     assert.equal(view.nodes.length, 4);
+  });
+});
+
+describe('shared/graph-view: filters', () => {
+  const nested = (): GraphIndex =>
+    new GraphIndex({
+      nodes: [
+        file('main.py'),
+        fn('main.py', 'main'),
+        file('pkg/a.py'),
+        fn('pkg/a.py', 'f'),
+        fn('pkg/a.py', 'g'),
+        file('pkg/sub/b.py'),
+        fn('pkg/sub/b.py', 'h'),
+        file('tests/t.py'),
+        fn('tests/t.py', 'test'),
+      ],
+      edges: [
+        call('main.py::main', 'pkg/a.py::f'),
+        call('pkg/a.py::f', 'pkg/sub/b.py::h'),
+        call('tests/t.py::test', 'pkg/a.py::g'),
+      ],
+    });
+  const all = (index: GraphIndex): Set<string> => new Set(index.files().map((f) => f.id));
+
+  it('inFolder matches whole path segments; "" means the root', () => {
+    assert.equal(inFolder('pkg/a.py', 'pkg'), true);
+    assert.equal(inFolder('pkg/sub/b.py', 'pkg'), true);
+    assert.equal(inFolder('pkgs/a.py', 'pkg'), false);
+    assert.equal(inFolder('main.py', ''), true);
+    assert.equal(inFolder('pkg/a.py', ''), false);
+  });
+
+  it('lists folders up to the given depth, root first', () => {
+    assert.deepEqual(nested().folders(), ['', 'pkg', 'pkg/sub', 'tests']);
+    assert.deepEqual(nested().folders(1), ['', 'pkg', 'tests']);
+  });
+
+  it('folder filter keeps that folder and drops edges leaving it', () => {
+    const index = nested();
+    const view = index.visible(all(index), { folder: 'pkg' });
+    assert.deepEqual(
+      view.nodes.map((n) => n.id),
+      ['pkg/a.py', 'pkg/a.py::f', 'pkg/a.py::g', 'pkg/sub/b.py', 'pkg/sub/b.py::h'],
+    );
+    assert.deepEqual(
+      view.edges.map((e) => e.id),
+      [edgeId('pkg/a.py::f', 'pkg/sub/b.py::h')],
+    );
+  });
+
+  it('"only what ran" keeps run nodes and their files, collapsed or expanded', () => {
+    const index = nested();
+    const ran = new Set(['main.py::main', 'pkg/a.py::f']);
+    const expanded = index.visible(all(index), { only: ran });
+    assert.deepEqual(
+      expanded.nodes.map((n) => [n.id, n.childCount]),
+      [
+        ['main.py', 1],
+        ['main.py::main', 0],
+        ['pkg/a.py', 1],
+        ['pkg/a.py::f', 0],
+      ],
+    );
+    assert.deepEqual(
+      expanded.edges.map((e) => e.id),
+      [edgeId('main.py::main', 'pkg/a.py::f')],
+    );
+    const collapsed = index.visible(new Set(), { only: ran });
+    assert.deepEqual(
+      collapsed.nodes.map((n) => n.id),
+      ['main.py', 'pkg/a.py'],
+    );
+    assert.equal(collapsed.edges.length, 1);
+    // Both filters together.
+    assert.deepEqual(
+      index.visible(all(index), { only: ran, folder: 'pkg' }).nodes.map((n) => n.id),
+      ['pkg/a.py', 'pkg/a.py::f'],
+    );
+  });
+});
+
+describe('shared/activity-view', () => {
+  it('heat is 0 for nodes that never ran, 1 at the maximum, logarithmic between', () => {
+    assert.equal(heatLevel(0, 100), 0);
+    assert.equal(heatLevel(5, 0), 0);
+    assert.equal(heatLevel(100, 100), 1);
+    assert.equal(heatLevel(200, 100), 1);
+    const ten = heatLevel(10, 10_000);
+    assert.ok(ten > 0.2 && ten < 0.3, String(ten)); // linear would be 0.001
+  });
+
+  it('threads keep their colour in order of first appearance, wrapping around', () => {
+    const colours = new ThreadColours();
+    assert.equal(colours.of(7), 0);
+    assert.equal(colours.of(3), 1);
+    assert.equal(colours.of(7), 0);
+    for (let t = 100; t < 100 + THREAD_COLOURS; t++) colours.of(t);
+    assert.equal(colours.of(999), (2 + THREAD_COLOURS) % THREAD_COLOURS);
+    colours.clear();
+    assert.equal(colours.of(3), 0);
   });
 });

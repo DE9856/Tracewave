@@ -77,8 +77,8 @@ describe('core/live-session', () => {
     });
     assert.deepEqual(update?.stacks, [
       // 3 and 4 resolve to the same node: collapsed into one frame
-      { thread: 1, frames: ['n:total', 'n:main', 'n:module'] },
-      { thread: 2, frames: ['n:total', 'n:main'] },
+      { thread: 1, name: 'MainThread', frames: ['n:total', 'n:main', 'n:module'] },
+      { thread: 2, name: 'worker', frames: ['n:total', 'n:main'] },
     ]);
     assert.deepEqual(update?.touched, [{ node: 'n:total', count: 7 }]);
     assert.deepEqual(update?.line, { file: '/w/app.py', line: 41 });

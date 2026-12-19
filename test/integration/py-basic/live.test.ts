@@ -1,4 +1,7 @@
 import * as assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import * as vscode from 'vscode';
 import { activate } from '../helpers';
 
@@ -28,6 +31,31 @@ describe('live mode (py-basic)', function () {
       'shop/report.py::print_report',
     ]) {
       assert.ok(result.seen.includes(node), `${node} never ran: ${result.seen.join(', ')}`);
+    }
+  });
+
+  it('records the run; replaying the saved recording reproduces its calls', async () => {
+    const api = await activate();
+    const recording = api.lastRecording();
+    assert.ok(recording, 'the live run was not recorded');
+    assert.equal(recording.header.mode, 'live');
+    assert.ok(recording.frames.length > 0);
+    assert.ok(recording.header.graph.nodes.some((n) => n.id === 'shop/pricing.py::total'));
+    const live = api.heatCounts();
+    assert.ok((live['shop/pricing.py::total'] ?? 0) > 0, JSON.stringify(live));
+
+    const dir = mkdtempSync(join(tmpdir(), 'tracewave-'));
+    try {
+      const file = vscode.Uri.file(join(dir, 'run.tracewave.jsonl'));
+      const replayed = await api.saveAndReplay(file, 8);
+      assert.ok(replayed, 'the recording did not open');
+      assert.equal(replayed.frames.length, recording.frames.length);
+      // After replaying to the end, the map holds the same call counts as after the live run.
+      assert.deepEqual(api.heatCounts(), live);
+      api.closeReplay();
+      assert.deepEqual(api.heatCounts(), live, 'closing the replay restores the counts of the run');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

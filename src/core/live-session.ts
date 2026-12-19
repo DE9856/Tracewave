@@ -127,7 +127,13 @@ export class LiveSession {
         const node = isInt(cid) ? this.node(cid) : undefined;
         if (node !== undefined && node !== frames[frames.length - 1]) frames.push(node);
       }
-      if (frames.length > 0) stacks.push({ thread: this.threadId(thread), frames });
+      if (frames.length === 0) continue;
+      const name = this.threadNames.get(thread);
+      stacks.push(
+        name === undefined
+          ? { thread: this.threadId(thread), frames }
+          : { thread: this.threadId(thread), name, frames },
+      );
     }
 
     const counts = isRecord(message['counts']) ? message['counts'] : {};

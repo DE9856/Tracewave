@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { pyBasicGraph, syntheticGraph } from './core/demo';
+import type { Recording } from './core/recording';
 import type { Graph, NodeId } from './shared/model';
 import type { MapStatusMessage, ThreadStack } from './shared/protocol';
 import { readMapSettings } from './extension/config';
@@ -11,6 +12,7 @@ import { MapCache } from './extension/map-cache';
 import { MapHost, type MapStatus } from './extension/map-host';
 import { MapPanel } from './extension/map-panel';
 import { PythonMapper } from './extension/python-mapper';
+import { ReplayController } from './extension/replay-controller';
 import { StaticMapper } from './extension/static-mapper';
 
 /** Returned from activate() for the integration tests only. Not a public API. */
@@ -34,11 +36,22 @@ export interface TracewaveTestApi {
   debugStacks(): ThreadStack[];
   /** Runs a Python file live with the given interpreter and resolves when it exits. */
   runLive(file: vscode.Uri, python: string): Promise<LiveResult | undefined>;
+  lastRecording(): Recording | undefined;
+  /** Writes the last recording to `file`, opens it and replays it to the end at `speed`. */
+  saveAndReplay(file: vscode.Uri, speed: number): Promise<Recording | undefined>;
+  /** Call counts on the map now (heatmap). */
+  heatCounts(): Record<NodeId, number>;
+  closeReplay(): void;
 }
 
 export function activate(context: vscode.ExtensionContext): TracewaveTestApi {
   initLog(context);
-  const host = new MapHost(context.extensionUri);
+  const host = new MapHost(context.extensionUri, {
+    recordRuns: () =>
+      vscode.workspace.getConfiguration('tracewave').get<boolean>('recordRuns', true),
+  });
+  const replay = new ReplayController(host);
+  context.subscriptions.push(replay);
 
   const isDev = context.extensionMode !== vscode.ExtensionMode.Production;
   void vscode.commands.executeCommand('setContext', 'tracewave.dev', isDev);
@@ -93,6 +106,12 @@ export function activate(context: vscode.ExtensionContext): TracewaveTestApi {
       live.run(uri instanceof vscode.Uri ? uri : undefined),
     ),
     vscode.commands.registerCommand('tracewave.stopLive', () => live.stop()),
+    vscode.commands.registerCommand('tracewave.replayLastRun', () => replay.replayLast()),
+    vscode.commands.registerCommand('tracewave.saveRecording', () => replay.save()),
+    vscode.commands.registerCommand('tracewave.openRecording', (uri?: unknown) =>
+      replay.open(uri instanceof vscode.Uri ? uri : undefined),
+    ),
+    vscode.commands.registerCommand('tracewave.closeReplay', () => replay.close()),
   );
 
   const revealInMap = (uri?: vscode.Uri): void => {
@@ -108,6 +127,7 @@ export function activate(context: vscode.ExtensionContext): TracewaveTestApi {
       void vscode.window.showInformationMessage('Tracewave: this file is not on the map.');
       return;
     }
+    replay.close();
     host.showStatic();
     host.reveal(id);
   };
@@ -153,6 +173,18 @@ export function activate(context: vscode.ExtensionContext): TracewaveTestApi {
     lastRevealed: () => host.lastRevealed,
     debugStacks: () => debugTracker.stacks,
     runLive: (file, python) => live.run(file, { command: python, args: [] }),
+    lastRecording: () => host.lastRecording,
+    saveAndReplay: async (file, speed) => {
+      const recording = host.lastRecording;
+      if (!recording) return undefined;
+      await replay.writeTo(file, recording);
+      const opened = await replay.open(file);
+      replay.play(speed);
+      await replay.whenEnded();
+      return opened;
+    },
+    heatCounts: () => Object.fromEntries(host.heatCounts),
+    closeReplay: () => replay.close(),
   };
 }
 

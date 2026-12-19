@@ -41,8 +41,15 @@ export interface RunStateMessage {
 
 export interface ThreadStack {
   thread: number;
+  /** Thread name, when the runtime reports one (shown in the legend). */
+  name?: string;
   /** Top first. */
   frames: NodeId[];
+}
+
+export interface NodeCount {
+  node: NodeId;
+  count: number;
 }
 
 /** What is running now. Sent at most ~30 times a second. */
@@ -51,7 +58,32 @@ export interface ActivityMessage {
   t: number;
   stacks: ThreadStack[];
   /** Nodes entered since the previous message, with how often. */
-  touched: { node: NodeId; count: number }[];
+  touched: NodeCount[];
+}
+
+/**
+ * Replaces the run's call counts (heatmap, "only what ran"). Sent when a run starts, when the
+ * webview reloads and when a replay seeks; later `activity` messages add their `touched` counts.
+ * A count of 0 means the node was on a stack but no entry was counted (debug mode).
+ */
+export interface HeatResetMessage {
+  type: 'heat/reset';
+  counts: NodeCount[];
+}
+
+export const REPLAY_SPEEDS = [0.25, 0.5, 1, 2, 4, 8] as const;
+
+/** The replay timeline. `active` false hides it; `available` shows the "Replay" button. */
+export interface ReplayStateMessage {
+  type: 'replay/state';
+  active: boolean;
+  available: boolean;
+  /** Seconds from the start of the recording. */
+  t: number;
+  duration: number;
+  playing: boolean;
+  speed: number;
+  label: string;
 }
 
 /** Progress of the static map: files mapped so far out of `total`. */
@@ -74,7 +106,9 @@ export type ExtToWebview =
   | RunStateMessage
   | ActivityMessage
   | MapStatusMessage
-  | RevealMessage;
+  | RevealMessage
+  | HeatResetMessage
+  | ReplayStateMessage;
 
 // ---- webview → extension ----
 
@@ -105,7 +139,14 @@ export interface LogMessage {
   msg: string;
 }
 
-export type WebviewToExt = ReadyMessage | OpenMessage | ExpandMessage | PerfMessage | LogMessage;
+/** Timeline controls. `start` replays the last run; `close` returns to the workspace map. */
+export type ReplayControlMessage =
+  | { type: 'replay/start' | 'replay/play' | 'replay/pause' | 'replay/close' }
+  | { type: 'replay/seek'; t: number }
+  | { type: 'replay/speed'; speed: number };
+
+export type WebviewToExt =
+  ReadyMessage | OpenMessage | ExpandMessage | PerfMessage | LogMessage | ReplayControlMessage;
 
 // ---- guards ----
 // Shallow but strict: enough to reject anything malformed without walking big payloads twice.
@@ -160,13 +201,19 @@ export function isMapEdge(value: unknown): value is MapEdge {
   );
 }
 
-function isThreadStack(value: unknown): value is ThreadStack {
+const isFiniteNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+
+export function isThreadStack(value: unknown): value is ThreadStack {
   return (
-    isRecord(value) && typeof value['thread'] === 'number' && isArrayOf(value['frames'], isString)
+    isRecord(value) &&
+    typeof value['thread'] === 'number' &&
+    (value['name'] === undefined || isString(value['name'])) &&
+    isArrayOf(value['frames'], isString)
   );
 }
 
-function isTouched(value: unknown): value is { node: NodeId; count: number } {
+export function isNodeCount(value: unknown): value is NodeCount {
   return isRecord(value) && isString(value['node']) && typeof value['count'] === 'number';
 }
 
@@ -198,7 +245,19 @@ export function isExtToWebview(value: unknown): value is ExtToWebview {
       return (
         typeof value['t'] === 'number' &&
         isArrayOf(value['stacks'], isThreadStack) &&
-        isArrayOf(value['touched'], isTouched)
+        isArrayOf(value['touched'], isNodeCount)
+      );
+    case 'heat/reset':
+      return isArrayOf(value['counts'], isNodeCount);
+    case 'replay/state':
+      return (
+        typeof value['active'] === 'boolean' &&
+        typeof value['available'] === 'boolean' &&
+        isFiniteNumber(value['t']) &&
+        isFiniteNumber(value['duration']) &&
+        typeof value['playing'] === 'boolean' &&
+        isFiniteNumber(value['speed']) &&
+        isString(value['label'])
       );
     case 'map/status':
       return (
@@ -228,6 +287,15 @@ export function isWebviewToExt(value: unknown): value is WebviewToExt {
       return typeof value['fps'] === 'number';
     case 'log':
       return isString(value['level']) && LOG_LEVELS.has(value['level']) && isString(value['msg']);
+    case 'replay/start':
+    case 'replay/play':
+    case 'replay/pause':
+    case 'replay/close':
+      return true;
+    case 'replay/seek':
+      return isFiniteNumber(value['t']);
+    case 'replay/speed':
+      return isFiniteNumber(value['speed']) && value['speed'] > 0;
     default:
       return false;
   }
