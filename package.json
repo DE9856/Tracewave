@@ -118,6 +118,11 @@
           "default": 150,
           "minimum": 0,
           "markdownDescription": "Open the map with every file expanded when it has at most this many functions; larger maps start at file level."
+        },
+        "tracewave.followActive": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "While debugging, centre the map on the function where execution is paused (expanding its file if needed)."
         }
       }
     }

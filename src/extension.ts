@@ -1,8 +1,9 @@
 import * as vscode from 'vscode';
 import { pyBasicGraph, syntheticGraph } from './core/demo';
 import type { Graph, NodeId } from './shared/model';
-import type { MapStatusMessage } from './shared/protocol';
+import type { MapStatusMessage, ThreadStack } from './shared/protocol';
 import { readMapSettings } from './extension/config';
+import { DebugTracker } from './extension/debug-tracker';
 import { registerDemoCommands } from './extension/demo-commands';
 import { initLog, log } from './extension/log';
 import { MapCache } from './extension/map-cache';
@@ -27,6 +28,8 @@ export interface TracewaveTestApi {
   mapState(): Omit<MapStatusMessage, 'type'>;
   /** The node most recently passed to the map's reveal. */
   lastRevealed(): NodeId | undefined;
+  /** Stacks (node ids, top first) most recently sent by debug mode. */
+  debugStacks(): ThreadStack[];
 }
 
 export function activate(context: vscode.ExtensionContext): TracewaveTestApi {
@@ -62,6 +65,11 @@ export function activate(context: vscode.ExtensionContext): TracewaveTestApi {
   } else {
     host.setMapStatus({ state: 'no-folder' });
   }
+
+  const debugTracker = new DebugTracker(host, () =>
+    mapper ? (uri, line) => mapper?.nodeAt(uri, line) : undefined,
+  );
+  context.subscriptions.push(debugTracker);
 
   const revealInMap = (uri?: vscode.Uri): void => {
     const editor = vscode.window.activeTextEditor;
@@ -119,6 +127,7 @@ export function activate(context: vscode.ExtensionContext): TracewaveTestApi {
     },
     mapState: () => host.mapState,
     lastRevealed: () => host.lastRevealed,
+    debugStacks: () => debugTracker.stacks,
   };
 }
 

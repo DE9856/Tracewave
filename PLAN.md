@@ -126,16 +126,18 @@ Result (2026-12-19): 60 fps on 2,100 nodes / 3,900 edges in VS Code 1.151 on the
 
 **Done when** `fixtures/ts-basic` gives exactly the expected nodes and edges (integration test, built-in TS server); `py-basic` is correct with the Python extension installed; a real project of about 300 files maps in under 60 s the first time and under 3 s from cache; typing stays responsive during the crawl; saving one file recomputes only that file.
 
-Phase 2 result (2026-12-19): ts-basic maps exactly (3 integration tests: nodes and edges, create/delete re-map, Reveal in Map); the webview gets every node and collapses files itself (GraphIndex), so "functions load on expand" is a view change, not a fetch. Calls resolve by callee name first, then line, so a changed callee file doesn't break callers' cached records. Language servers can answer document symbols before call hierarchy works (TypeScript does): the mapper waits for call hierarchy too and doesn't cache results recorded meanwhile. Still to check by hand: py-basic with the Python extension, a ~300-file project's timing.
+Phase 2 result (2026-12-19): ts-basic maps exactly (3 integration tests: nodes and edges, create/delete re-map, Reveal in Map); the webview gets every node and collapses files itself (GraphIndex), so "functions load on expand" is a view change, not a fetch. Calls resolve by callee name first, then line, so a changed callee file doesn't break callers' cached records. Language servers can answer document symbols before call hierarchy works (TypeScript does): the mapper waits for call hierarchy too and doesn't cache results recorded meanwhile. Verified by the user with F5 (py-basic with the Python extension, edit-and-save update, Reveal in Map).
 
 ### Phase 3: Debug-mode highlighting
-- [ ] 3.1 Tracker factory with request/response matching and stack paging.
-- [ ] 3.2 Lifecycle: stopped, continued, terminated and exited; several sessions at once.
-- [ ] 3.3 Frames mapped to nodes through the Resolver; frames inside the workspace but in an unmapped file glow at file level; external frames are listed but not drawn.
-- [ ] 3.4 Follow `activeStackItem`, so the map tracks the thread and frame chosen in the Call Stack view.
-- [ ] 3.5 Visuals: the top frame glows, the rest of the stack is dimmer, stack edges animate (runtime edges added where missing); auto-expand and pan to the active node (`tracewave.followActive`).
+- [x] 3.1 Tracker factory with request/response matching and stack paging.
+- [x] 3.2 Lifecycle: stopped, continued, terminated and exited; several sessions at once.
+- [x] 3.3 Frames mapped to nodes through the Resolver; frames inside the workspace but in an unmapped file glow at file level; external frames are listed but not drawn.
+- [x] 3.4 Follow `activeStackItem`, so the map tracks the thread and frame chosen in the Call Stack view.
+- [x] 3.5 Visuals: the top frame glows, the rest of the stack is dimmer, stack edges animate (runtime edges added where missing); auto-expand and pan to the active node (`tracewave.followActive`).
 
 **Done when** an integration test with built-in js-debug on `fixtures/node-debug` (breakpoint, then step in twice) produces the expected stack nodeIds in the core; manually, stepping through `py-basic` with debugpy moves the glow, and one more language (Go or C) works.
+
+Phase 3 result (2026-12-19): `core/debug-state.ts` (pure, 7 unit tests) tracks stopped threads per session from raw DAP traffic: stackTrace responses matched to requests by `request_seq` (paged frames merged by `startFrame`), stacks cleared on step/continue requests (adapters often send no `continued` event for those), on `continued`/`terminated`/`exited`, and when a thread exits; `allThreadsStopped` accepts stacks of threads fetched later. `extension/debug-tracker.ts` resolves frames by file + line, puts the Call Stack view's chosen thread first (starting at the chosen frame), adds dashed runtime edges where the static map has none, and centres the map on the paused function (`tracewave.followActive`). Integration test on `fixtures/node-debug` with the built-in JS debugger: breakpoint, step in twice, continue. Limits: frames in files that aren't on the map are not drawn (no file-level node is invented); the tracker starts when Tracewave activates, so open the map before starting a debug session (activation on debug start is a phase 5 decision). Still to check by hand: debugpy on py-basic, one more language.
 
 ### Phase 4: Live mode for Python
 - [ ] 4.1 Tracer CLI (script or `-m`, argv and sys.path handling, exit code).

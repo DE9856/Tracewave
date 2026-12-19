@@ -10,7 +10,7 @@ const common = {
 };
 
 export default defineConfig(
-  ['py-basic', 'ts-basic'].map((fixture) => ({
+  ['py-basic', 'ts-basic', 'node-debug'].map((fixture) => ({
     ...common,
     label: fixture,
     files: `out/test/integration/${fixture}/**/*.test.js`,

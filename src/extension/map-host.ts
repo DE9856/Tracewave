@@ -1,6 +1,6 @@
 import type * as vscode from 'vscode';
 import { diffGraphs, isEmptyPatch } from '../core/graph-diff';
-import type { Graph, MapNode, NodeId } from '../shared/model';
+import { edgeId, type Graph, type MapEdge, type MapNode, type NodeId } from '../shared/model';
 import {
   PROTOCOL_VERSION,
   type ActivityMessage,
@@ -34,6 +34,8 @@ export class MapHost {
   private mapProgress: MapProgress = { state: 'idle' };
   private pendingReveal: NodeId | undefined;
   private revealed: NodeId | undefined;
+  /** Calls seen at runtime that the static map lacks; kept across static re-maps. */
+  private readonly runtimeEdges = new Map<string, MapEdge>();
   private lastFps: number | undefined;
 
   constructor(private readonly extensionUri: vscode.Uri) {}
@@ -77,8 +79,9 @@ export class MapHost {
    * A new static graph from the mapper. The first one replaces the map; later ones are sent as
    * patches so the layout survives edits. Ignored while a demo graph is shown.
    */
-  applyStatic(graph: Graph, defaultExpanded: NodeId[]): void {
+  applyStatic(staticGraph: Graph, defaultExpanded: NodeId[]): void {
     const first = this.staticGraph.nodes.length === 0;
+    const graph = this.withRuntimeEdges(staticGraph);
     this.staticGraph = graph;
     if (first || this.staticExpanded.length === 0) this.staticExpanded = defaultExpanded;
     if (this.source !== 'static') return;
@@ -101,6 +104,39 @@ export class MapHost {
   showDemo(graph: Graph, expanded: NodeId[]): void {
     this.source = 'demo';
     this.replaceGraph(graph, expanded);
+  }
+
+  /**
+   * Adds caller→callee edges seen at runtime where the map has none, so the stack path can be
+   * drawn. They show dashed (origin 'runtime').
+   */
+  addRuntimeEdges(pairs: readonly [NodeId, NodeId][]): void {
+    const added: MapEdge[] = [];
+    if (pairs.length === 0) return;
+    const present = new Set(this.staticGraph.edges.map((e) => e.id));
+    const nodes = new Set(this.staticGraph.nodes.map((n) => n.id));
+    for (const [from, to] of pairs) {
+      const id = edgeId(from, to);
+      if (from === to || present.has(id) || this.runtimeEdges.has(id)) continue;
+      if (!nodes.has(from) || !nodes.has(to)) continue;
+      const edge: MapEdge = { id, from, to, origin: 'runtime' };
+      this.runtimeEdges.set(id, edge);
+      added.push(edge);
+    }
+    if (added.length === 0) return;
+    this.staticGraph = {
+      nodes: this.staticGraph.nodes,
+      edges: [...this.staticGraph.edges, ...added],
+    };
+    if (this.source !== 'static') return;
+    this.setCurrent(this.staticGraph, this.expanded);
+    if (this.connected) this.panel?.post({ type: 'graph/patch', addEdges: added });
+  }
+
+  /** Centres a node if the map is open, without showing or focusing the panel. */
+  follow(id: NodeId): void {
+    this.revealed = id;
+    if (this.connected && this.source === 'static') this.panel?.post({ type: 'reveal', node: id });
   }
 
   setMapStatus(progress: MapProgress): void {
@@ -137,6 +173,16 @@ export class MapHost {
 
   dispose(): void {
     this.panel?.dispose();
+  }
+
+  private withRuntimeEdges(graph: Graph): Graph {
+    if (this.runtimeEdges.size === 0) return graph;
+    const ids = new Set(graph.nodes.map((n) => n.id));
+    const present = new Set(graph.edges.map((e) => e.id));
+    const extra = [...this.runtimeEdges.values()].filter(
+      (e) => !present.has(e.id) && ids.has(e.from) && ids.has(e.to),
+    );
+    return extra.length === 0 ? graph : { nodes: graph.nodes, edges: [...graph.edges, ...extra] };
   }
 
   private replaceGraph(graph: Graph, expanded: NodeId[]): void {
