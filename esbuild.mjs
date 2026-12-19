@@ -3,6 +3,7 @@
 //   node esbuild.mjs --production  extension + webview, minified, no sourcemaps
 //   node esbuild.mjs --watch       extension + webview, rebuild on change (used by F5)
 //   node esbuild.mjs --tests       unit + integration tests → out/test
+import { rm } from 'node:fs/promises';
 import * as esbuild from 'esbuild';
 import sveltePlugin from 'esbuild-svelte';
 import svelteConfig from './svelte.config.js';
@@ -89,6 +90,9 @@ const testBuilds = [
 ];
 
 const builds = tests ? testBuilds : appBuilds;
+
+// Stale bundles of deleted or moved tests would still be picked up by the test runners.
+if (tests) await rm('out/test', { recursive: true, force: true });
 
 if (watch) {
   for (const options of builds) {

@@ -1,6 +1,6 @@
 import * as assert from 'node:assert/strict';
 import * as vscode from 'vscode';
-import type { TracewaveTestApi } from '../../src/extension';
+import { activate } from '../helpers';
 
 // Opt-in: renders a ~2,100-node synthetic graph with demo activity in a real VS Code webview and
 // reports the render rate (phase 1 target: 50 fps or more). Run with TRACEWAVE_PERF=1.
@@ -11,11 +11,7 @@ describe('perf', function () {
   this.timeout(120_000);
 
   (enabled ? it : it.skip)('demo activity on a 2,100-node graph', async () => {
-    const extension = vscode.extensions.all.find(
-      (e) => (e.packageJSON as { name?: string }).name === 'tracewave',
-    ) as vscode.Extension<TracewaveTestApi> | undefined;
-    assert.ok(extension);
-    const api = await extension.activate();
+    const api = await activate();
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     api.loadSyntheticGraph(100, 20);
     await new Promise((resolve) => setTimeout(resolve, 15_000)); // panel load + layout

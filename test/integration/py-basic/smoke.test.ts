@@ -1,22 +1,6 @@
 import * as assert from 'node:assert/strict';
 import * as vscode from 'vscode';
-import type { TracewaveTestApi } from '../../src/extension';
-
-async function waitFor(condition: () => boolean, timeoutMs: number): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (!condition()) {
-    if (Date.now() > deadline) throw new Error(`Condition not met within ${timeoutMs} ms`);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
-
-async function activate(): Promise<TracewaveTestApi> {
-  const extension = vscode.extensions.all.find(
-    (e) => (e.packageJSON as { name?: string }).name === 'tracewave',
-  ) as vscode.Extension<TracewaveTestApi> | undefined;
-  assert.ok(extension, 'Tracewave extension not found');
-  return extension.activate();
-}
+import { activate, waitFor } from '../helpers';
 
 // Workspace: test/fixtures/py-basic (see .vscode-test.mjs).
 describe('smoke', () => {
@@ -39,6 +23,8 @@ describe('smoke', () => {
 
   it('opening a node shows its file with the function line selected', async () => {
     const api = await activate();
+    // Extensions are disabled in tests, so there is no Python language server: use the demo graph.
+    api.loadPyBasicDemo();
     await api.openNode('shop/pricing.py::apply_discount');
     const editor = vscode.window.activeTextEditor;
     assert.ok(editor, 'no active editor');

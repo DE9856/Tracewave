@@ -37,7 +37,11 @@ VS Code extension that maps a project and lights up running code. Full plan and 
 
 ## Gotchas
 - TypeScript is pinned to ~6.0: typescript-eslint does not support TS 7 yet.
-- Unit and integration tests are bundled by `node esbuild.mjs --tests` into out/test, then run by mocha / vscode-test.
+- Unit and integration tests are bundled by `node esbuild.mjs --tests` into out/test (cleared first), then run by mocha / vscode-test.
+- Integration tests for a fixture live in test/integration/<fixture>/; .vscode-test.mjs runs one VS Code per fixture.
+  Extensions are disabled there, so only built-in language servers (TypeScript) produce a static map.
+- `vscode.executeDocumentSymbolProvider` returns objects that are both DocumentSymbol and SymbolInformation:
+  test for `children`, not `location`, or you lose the name position call hierarchy needs.
 - .vscodeignore is an allow-list; vsce applies "!" lines after all ignores, so keep them precise.
 - `.gitattributes` forces LF (core.autocrlf is on here; Prettier expects LF).
 - Integration tests download VS Code into .vscode-test/ (gitignored, a few hundred MB).

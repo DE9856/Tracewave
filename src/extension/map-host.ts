@@ -1,8 +1,10 @@
 import type * as vscode from 'vscode';
+import { diffGraphs, isEmptyPatch } from '../core/graph-diff';
 import type { Graph, MapNode, NodeId } from '../shared/model';
 import {
   PROTOCOL_VERSION,
   type ActivityMessage,
+  type MapStatusMessage,
   type RunMode,
   type WebviewToExt,
 } from '../shared/protocol';
@@ -11,10 +13,13 @@ import { MapPanel } from './map-panel';
 import { openNode } from './open-node';
 
 export type MapStatus = 'closed' | 'loading' | 'connected';
+type MapProgress = Omit<MapStatusMessage, 'type'>;
 
 /**
- * Owns what the map shows (graph, run state) independently of the panel, which may be closed,
- * hidden (its webview reloads) or restored after a window reload.
+ * Owns what the map shows (graph, run state, mapping progress) independently of the panel, which
+ * may be closed, hidden (its webview reloads) or restored after a restart.
+ *
+ * The map normally shows the workspace's static graph; dev commands can swap in a demo graph.
  */
 export class MapHost {
   private panel: MapPanel | undefined;
@@ -22,7 +27,13 @@ export class MapHost {
   private graph: Graph = { nodes: [], edges: [] };
   private nodesById = new Map<NodeId, MapNode>();
   private expanded: NodeId[] = [];
+  private source: 'static' | 'demo' = 'static';
+  private staticGraph: Graph = { nodes: [], edges: [] };
+  private staticExpanded: NodeId[] = [];
   private runState: { mode: RunMode; label?: string } = { mode: 'idle' };
+  private mapProgress: MapProgress = { state: 'idle' };
+  private pendingReveal: NodeId | undefined;
+  private revealed: NodeId | undefined;
   private lastFps: number | undefined;
 
   constructor(private readonly extensionUri: vscode.Uri) {}
@@ -41,6 +52,14 @@ export class MapHost {
     return this.graph;
   }
 
+  get lastRevealed(): NodeId | undefined {
+    return this.revealed;
+  }
+
+  get mapState(): MapProgress {
+    return this.mapProgress;
+  }
+
   show(): void {
     if (this.panel) {
       this.panel.reveal();
@@ -54,12 +73,39 @@ export class MapHost {
     this.attach(MapPanel.revive(webviewPanel, this.extensionUri, (m) => this.onMessage(m)));
   }
 
-  /** Replaces the graph. `expanded` is the default for a webview without saved state. */
-  setGraph(graph: Graph, expanded: NodeId[]): void {
-    this.graph = graph;
-    this.nodesById = new Map(graph.nodes.map((n) => [n.id, n]));
-    this.expanded = expanded;
-    this.sendGraph();
+  /**
+   * A new static graph from the mapper. The first one replaces the map; later ones are sent as
+   * patches so the layout survives edits. Ignored while a demo graph is shown.
+   */
+  applyStatic(graph: Graph, defaultExpanded: NodeId[]): void {
+    const first = this.staticGraph.nodes.length === 0;
+    this.staticGraph = graph;
+    if (first || this.staticExpanded.length === 0) this.staticExpanded = defaultExpanded;
+    if (this.source !== 'static') return;
+    if (this.graph.nodes.length === 0) {
+      this.replaceGraph(graph, this.staticExpanded);
+      return;
+    }
+    const patch = diffGraphs(this.graph, graph);
+    this.setCurrent(graph, this.expanded);
+    if (!isEmptyPatch(patch) && this.connected) this.panel?.post({ type: 'graph/patch', ...patch });
+  }
+
+  /** Switches back to the workspace map (after a demo graph). */
+  showStatic(): void {
+    this.source = 'static';
+    this.replaceGraph(this.staticGraph, this.staticExpanded);
+  }
+
+  /** Shows a demo or synthetic graph instead of the workspace map (dev commands). */
+  showDemo(graph: Graph, expanded: NodeId[]): void {
+    this.source = 'demo';
+    this.replaceGraph(graph, expanded);
+  }
+
+  setMapStatus(progress: MapProgress): void {
+    this.mapProgress = progress;
+    if (this.connected) this.panel?.post({ type: 'map/status', ...progress });
   }
 
   setRunState(mode: RunMode, label?: string): void {
@@ -71,6 +117,14 @@ export class MapHost {
     if (this.connected) this.panel?.post({ type: 'activity', ...activity });
   }
 
+  /** Shows the map and centres a node, once the webview is ready. */
+  reveal(id: NodeId): void {
+    this.revealed = id;
+    this.show();
+    if (this.connected) this.panel?.post({ type: 'reveal', node: id });
+    else this.pendingReveal = id;
+  }
+
   /** Opens the function or file behind a node id in the editor. */
   async open(id: NodeId): Promise<void> {
     const node = this.nodesById.get(id);
@@ -78,12 +132,22 @@ export class MapHost {
       log.warn(`open: unknown node ${id}`);
       return;
     }
-    const panelColumn = this.panel?.viewColumn;
-    await openNode(node, panelColumn);
+    await openNode(node, this.panel?.viewColumn);
   }
 
   dispose(): void {
     this.panel?.dispose();
+  }
+
+  private replaceGraph(graph: Graph, expanded: NodeId[]): void {
+    this.setCurrent(graph, expanded);
+    this.sendGraph();
+  }
+
+  private setCurrent(graph: Graph, expanded: NodeId[]): void {
+    this.graph = graph;
+    this.nodesById = new Map(graph.nodes.map((n) => [n.id, n]));
+    this.expanded = expanded;
   }
 
   private attach(panel: MapPanel): void {
@@ -116,15 +180,19 @@ export class MapHost {
         }
         this.connected = true;
         this.panel?.post({ type: 'init', protocol: PROTOCOL_VERSION, settings: {} });
+        this.panel?.post({ type: 'map/status', ...this.mapProgress });
         this.sendGraph();
         this.panel?.post({ type: 'run/state', ...this.runState });
+        if (this.pendingReveal !== undefined) {
+          this.panel?.post({ type: 'reveal', node: this.pendingReveal });
+          this.pendingReveal = undefined;
+        }
         break;
       case 'open':
         void this.open(message.node);
         break;
       case 'expand':
       case 'collapse':
-        // Phase 2 loads a file's functions lazily here; for now the webview has everything.
         log.debug(`${message.type} ${message.file}`);
         break;
       case 'perf':

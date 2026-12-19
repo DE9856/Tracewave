@@ -38,7 +38,7 @@ export function registerDemoCommands(host: MapHost): DemoControls {
     const running = timer !== undefined;
     stop();
     const files = graph.nodes.filter((n) => n.kind === 'file').map((n) => n.id);
-    host.setGraph(graph, files);
+    host.showDemo(graph, files);
     host.show();
     if (running) start();
   };
@@ -53,7 +53,8 @@ export function registerDemoCommands(host: MapHost): DemoControls {
       start();
     }),
     vscode.commands.registerCommand('tracewave.dev.syntheticGraph', async () => {
-      const choices = [
+      const choices: { label: string; description: string; graph?: () => Graph }[] = [
+        { label: 'Workspace map', description: 'Back to the static map of this workspace' },
         { label: 'py-basic demo', description: '4 files, 12 functions', graph: pyBasicGraph },
         {
           label: 'Medium',
@@ -74,7 +75,13 @@ export function registerDemoCommands(host: MapHost): DemoControls {
       const pick = await vscode.window.showQuickPick(choices, {
         title: 'Tracewave: load a graph',
       });
-      if (pick) showGraph(pick.graph());
+      if (!pick) return;
+      if (pick.graph) {
+        showGraph(pick.graph());
+      } else {
+        host.showStatic();
+        host.show();
+      }
     }),
     { dispose: stop },
   );

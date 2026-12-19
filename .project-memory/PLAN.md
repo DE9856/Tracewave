@@ -4,7 +4,7 @@ Created 2026-12-19 · Updated 2026-12-19
 ## Steps
 - [x] 0. Scaffold: TS + esbuild + Svelte 5, "Tracewave: Open Map" panel with ready/init handshake, tests, CI; done when build/lint/test pass and F5 shows "connected"
 - [x] 1. Webview: Cytoscape + fcose, hardcoded graph, click-to-open, demo activity glow/fade
-- [ ] 2. Static map from language servers (symbols + call hierarchy), file-level view, per-file cache
+- [ ] 2. Static map from language servers (symbols + call hierarchy), file-level view, per-file cache (code + tests done 2026-12-19; user F5 check pending)
 - [ ] 3. Debug mode via DAP tracker (stack → nodes, glow, follow activeStackItem)
 - [ ] 4. Live mode for Python (stdlib tracer, TCP + token, Pseudoterminal launcher)
 - [ ] 5. Polish: heatmap, record/replay timeline, thread colours, publish (vsce + ovsx)
@@ -14,7 +14,7 @@ Created 2026-12-19 · Updated 2026-12-19
 - Webview UI in Svelte 5 (chosen over plain TS); Cytoscape owns graph elements, never Svelte state.
 - Python live mode supports 3.9+ (sys.monitoring on 3.12+, setprofile fallback).
 - Live runs: child process + Pseudoterminal. Runtime events resolve to nodes by file + line.
-- Only phase 0 approved so far; ask before starting phase 1.
+- Ask before starting each phase (user says "go").
 
 ## Open questions
 - Publisher ID / marketplace name availability (phase 5).

@@ -4,6 +4,7 @@
     PROTOCOL_VERSION,
     isExtToWebview,
     type ExtToWebview,
+    type MapStatusMessage,
     type RunMode,
   } from '../shared/protocol';
   import Graph from './components/Graph.svelte';
@@ -22,6 +23,7 @@
   let busy = $state(false);
   let hasGraph = $state(false);
   let fps = $state<number | undefined>(undefined);
+  let mapStatus = $state<Omit<MapStatusMessage, 'type'>>({ state: 'idle' });
 
   let controller: MapController | undefined;
 
@@ -38,6 +40,21 @@
       : status === 'mismatch'
         ? `protocol mismatch: extension ${extensionProtocol}, webview ${PROTOCOL_VERSION}`
         : 'connecting…',
+  );
+
+  const mapping = $derived(
+    mapStatus.state !== 'mapping'
+      ? ''
+      : mapStatus.total
+        ? `Mapping ${mapStatus.done ?? 0}/${mapStatus.total} files…`
+        : 'Finding files…',
+  );
+
+  const emptyText = $derived(
+    mapping ||
+      (mapStatus.state === 'no-folder'
+        ? 'Open a folder to map it.'
+        : 'No functions found. Check "tracewave.include", or install a language extension for these files.'),
   );
 
   function handle(message: ExtToWebview): void {
@@ -63,6 +80,9 @@
         break;
       case 'reveal':
         controller?.reveal(message.node);
+        break;
+      case 'map/status':
+        mapStatus = { ...message };
         break;
     }
   }
@@ -109,11 +129,15 @@
     {#if status !== 'connected'}
       <p class="notice" data-status={status}>{connection}</p>
     {:else if !hasGraph}
-      <p class="notice">No graph yet.</p>
+      <p class="notice">{emptyText}</p>
     {/if}
   </div>
   <footer class="hint">
-    Click a function to open it · double-click a file to expand or collapse it
+    {#if mapping && hasGraph}
+      {mapping}
+    {:else}
+      Click a function to open it · double-click a file to expand or collapse it
+    {/if}
   </footer>
 </div>
 

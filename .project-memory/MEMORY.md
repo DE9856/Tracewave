@@ -6,11 +6,11 @@ Asked about the project's past? If the answer isn't below or in a topic file, se
 Tracewave: VS Code extension ("See your code run"): project call map + live execution glow. TS + esbuild, Svelte 5 + Cytoscape webview, stdlib Python tracer in `python/`. Conventions and commands: `CLAUDE.md`; full plan: `PLAN.md` (repo root).
 
 ## Current work
-- Goal: phase 1 done (webview + Cytoscape, hardcoded py-basic graph, click-to-open, demo glow); phase 2 next after user approval.
+- Goal: phase 2 (static map of the real workspace) built; user to check with F5.
 - Plan: `.project-memory/PLAN.md`, step 2 of 5 next
-- Done: phase 0 (committed e29e11d); phase 1 code + tests 2026-12-19 (uncommitted).
-- In progress: nothing running. Phase 1 changes not committed yet (user commits).
-- Next: 1. user: F5 check of phase 1 (map, click-to-open, double-click a file, "Tracewave (dev): Demo Activity", reload window restores the panel) 2. user commits 3. phase 2 static map when approved.
+- Done: phase 0 (e29e11d); phase 1 (6d0a2ef); phase 2 code + tests (uncommitted): 36 unit, 2 py, 5 integration.
+- In progress: nothing running. Phase 2 uncommitted (user commits).
+- Next: 1. user F5 check: map of a real folder (with Python ext), Refresh/Reveal commands, ~300-file timing 2. user commits 3. phase 3 (debug mode) when the user says go.
 - Blockers / open questions: publisher ID (phase 5).
 - Updated: 2026-12-19, Claude
 

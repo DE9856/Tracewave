@@ -113,18 +113,20 @@ Each phase ends demoable. One task is roughly one commit.
 
 **Done when** a click opens the right file and line; the demo on a synthetic graph of 2,000 nodes stays at 50 fps or more (`TRACEWAVE_PERF=1 npm run test:integration`, or the fps readout in the toolbar); light and dark themes are both readable; a reload restores the panel.
 
-Result (2026-12-19): 60 fps on 2,100 nodes / 3,900 edges in VS Code 1.151 on the dev machine; click-to-open covered by an integration test; themes and expand/collapse checked in a browser harness. Reload restore: manual check pending.
+Result (2026-12-19): 60 fps on 2,100 nodes / 3,900 edges in VS Code 1.151 on the dev machine; click-to-open covered by an integration test; themes and expand/collapse checked in a browser harness. Restore after restart verified by the user (close the debug window, F5 again).
 
 ### Phase 2: Static map of the real workspace
-- [ ] 2.1 File discovery: `tracewave.include`/`tracewave.exclude` with defaults (node_modules, .venv, venv, dist, build, __pycache__, .git) on top of `files.exclude`, and a `tracewave.maxFiles` cap (default 2000) with a warning.
-- [ ] 2.2 Symbols become function nodes (functions, methods, constructors; classes appear only as a qualname prefix).
-- [ ] 2.3 Outgoing calls become edges through the Resolver; concurrency 4, cancellation, progress shown in the status bar ("Mapping 120/400").
-- [ ] 2.4 `map-cache.ts`: persisted per file and invalidated on save, create, delete and rename; edges from other files into a changed file are resolved again.
-- [ ] 2.5 File-level view with aggregated edges; expand on click; "Expand all" when the graph is under a threshold.
-- [ ] 2.6 Retry while the language server warms up.
-- [ ] 2.7 Commands "Tracewave: Refresh Map" and "Tracewave: Reveal in Map" (editor context menu).
+- [x] 2.1 File discovery: `tracewave.include`/`tracewave.exclude` with defaults (node_modules, .venv, venv, dist, build, __pycache__, .git) on top of `files.exclude`, and a `tracewave.maxFiles` cap (default 2000) with a warning.
+- [x] 2.2 Symbols become function nodes (functions, methods, constructors; classes appear only as a qualname prefix).
+- [x] 2.3 Outgoing calls become edges through the Resolver; concurrency 4, cancellation, progress shown in the status bar ("Mapping 120/400").
+- [x] 2.4 `map-cache.ts`: persisted per file and invalidated on save, create, delete and rename; edges from other files into a changed file are resolved again.
+- [x] 2.5 File-level view with aggregated edges; expand on click; "Expand all" when the graph is under a threshold.
+- [x] 2.6 Retry while the language server warms up.
+- [x] 2.7 Commands "Tracewave: Refresh Map" and "Tracewave: Reveal in Map" (editor context menu).
 
 **Done when** `fixtures/ts-basic` gives exactly the expected nodes and edges (integration test, built-in TS server); `py-basic` is correct with the Python extension installed; a real project of about 300 files maps in under 60 s the first time and under 3 s from cache; typing stays responsive during the crawl; saving one file recomputes only that file.
+
+Phase 2 result (2026-12-19): ts-basic maps exactly (3 integration tests: nodes and edges, create/delete re-map, Reveal in Map); the webview gets every node and collapses files itself (GraphIndex), so "functions load on expand" is a view change, not a fetch. Calls resolve by callee name first, then line, so a changed callee file doesn't break callers' cached records. Language servers can answer document symbols before call hierarchy works (TypeScript does): the mapper waits for call hierarchy too and doesn't cache results recorded meanwhile. Still to check by hand: py-basic with the Python extension, a ~300-file project's timing.
 
 ### Phase 3: Debug-mode highlighting
 - [ ] 3.1 Tracker factory with request/response matching and stack paging.

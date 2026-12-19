@@ -7,6 +7,7 @@ export const PROTOCOL_VERSION = 1;
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 export type RunMode = 'idle' | 'debug' | 'live' | 'replay' | 'demo';
+export type MapState = 'idle' | 'mapping' | 'no-folder';
 
 // ---- extension → webview ----
 
@@ -53,6 +54,14 @@ export interface ActivityMessage {
   touched: { node: NodeId; count: number }[];
 }
 
+/** Progress of the static map: files mapped so far out of `total`. */
+export interface MapStatusMessage {
+  type: 'map/status';
+  state: MapState;
+  done?: number;
+  total?: number;
+}
+
 export interface RevealMessage {
   type: 'reveal';
   node: NodeId;
@@ -64,6 +73,7 @@ export type ExtToWebview =
   | GraphPatchMessage
   | RunStateMessage
   | ActivityMessage
+  | MapStatusMessage
   | RevealMessage;
 
 // ---- webview → extension ----
@@ -101,6 +111,7 @@ export type WebviewToExt = ReadyMessage | OpenMessage | ExpandMessage | PerfMess
 // Shallow but strict: enough to reject anything malformed without walking big payloads twice.
 
 const LOG_LEVELS: ReadonlySet<string> = new Set<LogLevel>(['debug', 'info', 'warn', 'error']);
+const MAP_STATES: ReadonlySet<string> = new Set<MapState>(['idle', 'mapping', 'no-folder']);
 const RUN_MODES: ReadonlySet<string> = new Set<RunMode>([
   'idle',
   'debug',
@@ -188,6 +199,13 @@ export function isExtToWebview(value: unknown): value is ExtToWebview {
         typeof value['t'] === 'number' &&
         isArrayOf(value['stacks'], isThreadStack) &&
         isArrayOf(value['touched'], isTouched)
+      );
+    case 'map/status':
+      return (
+        isString(value['state']) &&
+        MAP_STATES.has(value['state']) &&
+        (value['done'] === undefined || typeof value['done'] === 'number') &&
+        (value['total'] === undefined || typeof value['total'] === 'number')
       );
     case 'reveal':
       return isString(value['node']);
