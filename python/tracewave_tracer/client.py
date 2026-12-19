@@ -5,12 +5,17 @@ Messages (one JSON object per line):
   {"k":"code","id":7,"file":"/abs/app.py","name":"Server.handle","line":12}
   {"k":"thread","id":140213,"name":"MainThread"}
   {"k":"batch","t":0.512,"ev":[[0.5011,0,7,140213]],"dropped":0,
-   "stacks":{"140213":[3,7]},"lines":{"140213":[7,30]},"counts":{"7":120}}
+   "stacks":{"140213":[3,7]},"lines":{"140213":[7,30]},"counts":{"7":120},"errors":{"9":1},
+   "exc":{"9":["ValueError","bad input"]},"tcounts":{"140213":{"7":120}},
+   "time":{"7":[0.84,0.31]}}
   {"k":"bye","exit":0}
 
 Stacks are bottom first. `lines` gives, per thread, the innermost project frame's code id and
 its current (1-based) line, sampled at flush time. Events are capped per batch (`dropped` counts
-the rest); stacks and counts are always exact.
+the rest); stacks and counts are always exact. `exc` holds the last new exception (type name,
+first line of the message) per function that `errors` counted. `time` gives seconds spent in
+calls that returned since the last batch, per function: [total, own]; total includes callees and
+counts a recursive function once, own excludes callees.
 """
 
 from __future__ import annotations
@@ -110,6 +115,10 @@ class Client:
             return
         try:
             codes, events, dropped, counts = recorder.take()
+            errors = recorder.take_errors()
+            exceptions = recorder.take_exceptions()
+            times = recorder.take_times()
+            thread_counts = recorder.take_thread_counts()
             stacks = {} if final else recorder.stacks()
             lines = {} if final else self._sample_lines(recorder, stacks)
             messages: List[Dict[str, Any]] = list(codes)
@@ -118,7 +127,7 @@ class Client:
                     self._threads[ident] = _thread_name(ident)
                     messages.append({"k": "thread", "id": ident, "name": self._threads[ident]})
             state = (stacks, lines)
-            if events or counts or dropped or state != self._last_state or final:
+            if events or counts or errors or times or dropped or state != self._last_state or final:
                 self._last_state = state
                 messages.append(
                     {
@@ -129,6 +138,15 @@ class Client:
                         "stacks": {str(k): v for k, v in stacks.items()},
                         "lines": {str(k): v for k, v in lines.items()},
                         "counts": {str(k): v for k, v in counts.items()},
+                        "errors": {str(k): v for k, v in errors.items()},
+                        "exc": {str(k): list(v) for k, v in exceptions.items()},
+                        "time": {
+                            str(k): [round(total, 6), round(own, 6)] for k, (total, own) in times.items()
+                        },
+                        "tcounts": {
+                            str(ident): {str(k): v for k, v in c.items()}
+                            for ident, c in thread_counts.items()
+                        },
                     }
                 )
             if messages:

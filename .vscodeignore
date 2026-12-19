@@ -2,8 +2,11 @@
 # Note: vsce applies every "!" re-include after all ignores, so keep the "!" patterns precise.
 **
 !dist/extension.js
+!dist/node-tracer/*.cjs
 !dist/webview/*.js
 !dist/webview/*.css
+!dist/webview/*.ttf
+!media/fonts/*-OFL.txt
 !python/**/*.py
 !media/*.png
 !media/*.svg

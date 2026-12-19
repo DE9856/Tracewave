@@ -1,4 +1,51 @@
-/* Global webview styles. Colours come from VS Code theme variables. */
+/* Global webview styles. The map is a black console; chrome follows the same palette. */
+@font-face {
+  font-family: 'Chakra Petch';
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  src: url('../../media/fonts/ChakraPetch-SemiBold.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Martian Mono';
+  font-weight: 100 800;
+  font-stretch: 75% 112.5%;
+  font-style: normal;
+  font-display: swap;
+  src: url('../../media/fonts/MartianMono.ttf') format('truetype');
+}
+
+:root {
+  --tw-bg: #08090b;
+  --tw-bar: #0b0c0f;
+  --tw-line: #23272e;
+  --tw-border: #3d434d;
+  --tw-text: #eceff3;
+  --tw-dim: #6f7682;
+  --tw-path: #3be38b;
+  --tw-error: #ff4d5e;
+  --tw-amber: #f5b942;
+  --tw-warn: #ffd23f;
+  --tw-head: 'Chakra Petch', 'Segoe UI', sans-serif;
+  --tw-mono: 'Martian Mono', 'Cascadia Mono', Consolas, monospace;
+}
+
+/* High-contrast themes: the theme's own colours, no glow. */
+body.vscode-high-contrast,
+body.vscode-high-contrast-light {
+  --tw-bg: var(--vscode-editor-background);
+  --tw-bar: var(--vscode-editor-background);
+  --tw-line: var(--vscode-contrastBorder);
+  --tw-border: var(--vscode-contrastBorder);
+  --tw-text: var(--vscode-foreground);
+  --tw-dim: var(--vscode-foreground);
+  --tw-path: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+  --tw-error: var(--vscode-errorForeground);
+  --tw-amber: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+  --tw-warn: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+}
+
 html,
 body {
   margin: 0;
@@ -7,8 +54,8 @@ body {
 }
 
 body {
-  color: var(--vscode-foreground);
-  background: var(--vscode-editor-background);
+  color: var(--tw-text);
+  background: var(--tw-bg);
   font-family: var(--vscode-font-family);
   font-size: var(--vscode-font-size);
 }
@@ -17,11 +64,16 @@ body {
   height: 100%;
 }
 
-/* Activity is drawn on this canvas, above Cytoscape's own canvases. */
+/* Module panels are drawn below Cytoscape, activity above it. */
+.module-underlay,
 .activity-overlay {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
+}
+
+.activity-overlay {
+  z-index: 2;
 }

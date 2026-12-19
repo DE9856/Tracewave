@@ -64,6 +64,11 @@ export class GraphIndex {
     return this.nodes.has(id);
   }
 
+  /** Every node, files and functions. */
+  all(): IterableIterator<MapNode> {
+    return this.nodes.values();
+  }
+
   files(): MapNode[] {
     return [...this.nodes.values()].filter((n) => n.kind === 'file' && !n.external);
   }

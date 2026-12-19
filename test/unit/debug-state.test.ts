@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict';
-import { DebugState } from '../../src/core/debug-state';
+import { DebugState, exceptionFromInfo } from '../../src/core/debug-state';
 
 const frame = (id: number, path: string | undefined, line: number) => ({
   id,
@@ -68,6 +68,88 @@ describe('core/debug-state', () => {
     s.onRequest('a', stackRequest(10, 1));
     s.onMessage('a', stackResponse(10, [frame(100, '/w/a.js', 5)]));
     assert.equal(s.stoppedThreads()[0]?.name, 'MainThread');
+  });
+
+  it('remembers why each thread stopped, with a stop number per stop', () => {
+    const s = new DebugState();
+    s.startSession('a', 'Launch');
+    s.onMessage('a', {
+      type: 'event',
+      event: 'stopped',
+      body: { threadId: 1, reason: 'exception' },
+    });
+    s.onRequest('a', stackRequest(10, 1));
+    s.onMessage('a', stackResponse(10, [frame(100, '/w/a.js', 5)]));
+    const first = s.stoppedThreads()[0];
+    assert.equal(first?.reason, 'exception');
+    s.onRequest('a', { type: 'request', seq: 11, command: 'continue', arguments: { threadId: 1 } });
+    s.onMessage('a', stopped(1));
+    s.onRequest('a', stackRequest(12, 1));
+    s.onMessage('a', stackResponse(12, [frame(100, '/w/a.js', 5)]));
+    const second = s.stoppedThreads()[0];
+    assert.equal(second?.reason, 'breakpoint');
+    assert.ok((second?.stop ?? 0) > (first?.stop ?? 0));
+  });
+
+  it('takes the exception type and message from the exceptionInfo response', () => {
+    const s = new DebugState();
+    s.startSession('a', 'Launch');
+    s.onMessage('a', {
+      type: 'event',
+      event: 'stopped',
+      body: { threadId: 1, reason: 'exception' },
+    });
+    s.onRequest('a', stackRequest(10, 1));
+    s.onMessage('a', stackResponse(10, [frame(100, '/w/a.py', 5)]));
+    assert.equal(s.stoppedThreads()[0]?.exception, undefined);
+    s.onRequest('a', {
+      type: 'request',
+      seq: 11,
+      command: 'exceptionInfo',
+      arguments: { threadId: 1 },
+    });
+    const before = s.changes;
+    s.onMessage('a', {
+      type: 'response',
+      request_seq: 11,
+      command: 'exceptionInfo',
+      success: true,
+      body: { exceptionId: 'builtins.ValueError', description: 'bad input', breakMode: 'always' },
+    });
+    assert.ok(s.changes > before);
+    assert.deepEqual(s.stoppedThreads()[0]?.exception, {
+      type: 'ValueError',
+      message: 'bad input',
+    });
+  });
+
+  it('reads the exception info shapes of common adapters', () => {
+    // debugpy
+    assert.deepEqual(
+      exceptionFromInfo({ exceptionId: 'ZeroDivisionError', description: 'division by zero' }),
+      {
+        type: 'ZeroDivisionError',
+        message: 'division by zero',
+      },
+    );
+    // js-debug: the description is the stack
+    assert.deepEqual(
+      exceptionFromInfo({
+        exceptionId: 'TypeError',
+        description:
+          "TypeError: Cannot read properties of null (reading 'x')\n    at boom (/w/a.js:3:9)",
+      }),
+      { type: 'TypeError', message: "Cannot read properties of null (reading 'x')" },
+    );
+    // details win, Java-style qualified names shortened
+    assert.deepEqual(
+      exceptionFromInfo({
+        exceptionId: 'x',
+        details: { typeName: 'java.lang.IllegalStateException', message: 'closed' },
+      }),
+      { type: 'IllegalStateException', message: 'closed' },
+    );
+    assert.deepEqual(exceptionFromInfo({}), { type: 'Exception', message: '' });
   });
 
   it('respects linesStartAt1: false', () => {

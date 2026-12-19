@@ -1,7 +1,14 @@
 import * as assert from 'node:assert/strict';
 import { pyBasicGraph } from '../../src/core/demo';
 import { GraphIndex, inFolder } from '../../src/shared/graph-view';
-import { heatLevel, ThreadColours, THREAD_COLOURS } from '../../src/shared/activity-view';
+import {
+  changeMark,
+  formatSeconds,
+  heatLevel,
+  ThreadColours,
+  THREAD_COLOURS,
+} from '../../src/shared/activity-view';
+import type { CompareChange } from '../../src/shared/protocol';
 import { edgeId, type MapEdge, type MapNode } from '../../src/shared/model';
 
 const file = (id: string): MapNode => ({ id, kind: 'file', file: id, name: id });
@@ -212,5 +219,37 @@ describe('shared/activity-view', () => {
     assert.equal(colours.of(999), (2 + THREAD_COLOURS) % THREAD_COLOURS);
     colours.clear();
     assert.equal(colours.of(3), 0);
+  });
+});
+
+describe('shared/activity-view: formatSeconds', () => {
+  it('writes durations short, with sensible precision', () => {
+    assert.equal(formatSeconds(0), '0ms');
+    assert.equal(formatSeconds(0.0004), '0.4ms');
+    assert.equal(formatSeconds(0.012), '12ms');
+    assert.equal(formatSeconds(0.9996), '1.0s');
+    assert.equal(formatSeconds(1.234), '1.2s');
+    assert.equal(formatSeconds(12.4), '12s');
+    assert.equal(formatSeconds(125), '2m05s');
+  });
+});
+
+describe('shared/activity-view: changeMark', () => {
+  const change = (kind: CompareChange['kind'], calls: [number, number], own: [number, number]) => ({
+    node: 'a',
+    kind,
+    calls,
+    errors: [0, 0] as [number, number],
+    own,
+  });
+  it('labels each kind of change, with the ratio by time or by calls', () => {
+    assert.deepEqual(changeMark(change('slower', [10, 10], [0.1, 0.31]), true), {
+      text: '▲ 3.1×',
+      tone: 'warn',
+    });
+    assert.equal(changeMark(change('slower', [2, 40], [0, 0]), false).text, '▲ 20×');
+    assert.equal(changeMark(change('faster', [10, 5], [0, 0]), false).text, '▼ 2.0×');
+    assert.equal(changeMark(change('failed', [1, 1], [0, 0]), false).tone, 'error');
+    assert.equal(changeMark(change('gone', [1, 0], [0, 0]), false).text, '− not run');
   });
 });

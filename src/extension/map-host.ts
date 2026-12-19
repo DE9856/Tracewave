@@ -5,8 +5,10 @@ import { edgeId, type Graph, type MapEdge, type MapNode, type NodeId } from '../
 import {
   PROTOCOL_VERSION,
   type ActivityMessage,
+  type CompareMessage,
+  type ExceptionInfo,
+  type HeatResetMessage,
   type MapStatusMessage,
-  type NodeCount,
   type ReplayControlMessage,
   type ReplayStateMessage,
   type RunMode,
@@ -25,6 +27,10 @@ const RECORDED_MODES: ReadonlySet<RunMode> = new Set<RecordedMode>(['live', 'deb
 export interface MapHostOptions {
   /** Whether runs are recorded for replay (read when a run starts). */
   recordRuns(): boolean;
+  /** Seconds a running thread's stack may stay unchanged before it is flagged as stuck (0: off). */
+  stuckSeconds?(): number;
+  /** Seconds in one loop calling nothing new before it is flagged as looping (0: off). */
+  loopSeconds?(): number;
 }
 
 /**
@@ -46,11 +52,21 @@ export class MapHost {
   private mapProgress: MapProgress = { state: 'idle' };
   private pendingReveal: NodeId | undefined;
   private revealed: NodeId | undefined;
+  /** "Find in Map" ran before the webview was ready. */
+  private pendingFind = false;
+  /** The comparison on show, re-sent when the webview reloads. */
+  private compare: CompareMessage | undefined;
   /** Calls seen at runtime that the static map lacks; kept across static re-maps. */
   private readonly runtimeEdges = new Map<string, MapEdge>();
   private lastFps: number | undefined;
   /** Calls per node in the current (or last) run; 0 = on a stack but no entry counted. */
   private heat = new Map<NodeId, number>();
+  /** Exceptions per node in the current (or last) run. */
+  private errors = new Map<NodeId, number>();
+  /** The last exception per node in the current (or last) run, when the source knows it. */
+  private exceptions = new Map<NodeId, ExceptionInfo>();
+  /** Seconds per node in the current (or last) run: total and own. */
+  private times = new Map<NodeId, { total: number; own: number }>();
   private recorder: RunRecorder | undefined;
   private recording: Recording | undefined;
   private replayState: ReplayState = {
@@ -226,18 +242,38 @@ export class MapHost {
     for (const { node, count } of activity.touched) {
       this.heat.set(node, (this.heat.get(node) ?? 0) + count);
     }
-    this.recorder?.add(performance.now(), activity.stacks, activity.touched);
+    for (const { node, count } of activity.errors ?? []) {
+      this.errors.set(node, (this.errors.get(node) ?? 0) + count);
+    }
+    for (const info of activity.exceptions ?? []) this.exceptions.set(info.node, info);
+    for (const { node, total, own } of activity.time ?? []) {
+      const t = this.times.get(node) ?? { total: 0, own: 0 };
+      t.total += total;
+      t.own += own;
+      this.times.set(node, t);
+    }
+    this.recorder?.add(performance.now(), activity.stacks, activity.touched, {
+      ...(activity.errors ? { errors: activity.errors } : {}),
+      ...(activity.exceptions ? { exceptions: activity.exceptions } : {}),
+      ...(activity.time ? { time: activity.time } : {}),
+    });
     if (this.connected) this.panel?.post({ type: 'activity', ...activity });
   }
 
-  /** Replaces the run's call counts (a replay seeking, or restoring after a replay). */
-  resetHeat(counts: readonly NodeCount[] | ReadonlyMap<NodeId, number>): void {
-    this.heat = new Map(
-      counts instanceof Map
-        ? counts
-        : (counts as readonly NodeCount[]).map((c) => [c.node, c.count] as const),
-    );
-    if (this.connected) this.panel?.post({ type: 'heat/reset', counts: this.heatList() });
+  /** Replaces the run's totals: calls, exceptions and time (a replay seeking, or restoring). */
+  resetTotals(totals: RunTotals): void {
+    this.heat = new Map(totals.counts.map((c) => [c.node, c.count]));
+    this.errors = new Map((totals.errors ?? []).map((c) => [c.node, c.count]));
+    this.exceptions = new Map((totals.exceptions ?? []).map((info) => [info.node, info]));
+    this.times = new Map((totals.time ?? []).map((t) => [t.node, { total: t.total, own: t.own }]));
+    if (this.connected) this.panel?.post(this.heatMessage());
+  }
+
+  /** A copy of the run's totals so far (see resetTotals). */
+  totals(): RunTotals {
+    const message: Partial<HeatResetMessage> = this.heatMessage();
+    delete message.type;
+    return message as RunTotals;
   }
 
   setReplayState(state: Partial<ReplayState>): void {
@@ -253,14 +289,40 @@ export class MapHost {
     else this.pendingReveal = id;
   }
 
+  /** Shows (or ends, with `active` false) a comparison of two runs on the map. */
+  postCompare(message: CompareMessage): void {
+    this.compare = message.active ? message : undefined;
+    if (this.connected) this.panel?.post(message);
+  }
+
+  /** Shows the map with its search box open. */
+  find(): void {
+    this.show();
+    if (this.connected) this.panel?.post({ type: 'find' });
+    else this.pendingFind = true;
+  }
+
   /** Opens the function or file behind a node id in the editor. */
-  async open(id: NodeId): Promise<void> {
+  /** Opens a node in the editor, at `line` (0-based) or else at its first line. */
+  async open(id: NodeId, line?: number): Promise<void> {
     const node = this.nodesById.get(id);
     if (!node) {
       log.warn(`open: unknown node ${id}`);
       return;
     }
-    await openNode(node, this.panel?.viewColumn);
+    await openNode(node, this.panel?.viewColumn, line);
+  }
+
+  /** Sends the webview its settings again (after a configuration change). */
+  postSettings(): void {
+    if (!this.connected) return;
+    const stuckSeconds = this.options.stuckSeconds?.() ?? 3;
+    const loopSeconds = this.options.loopSeconds?.() ?? 10;
+    this.panel?.post({
+      type: 'init',
+      protocol: PROTOCOL_VERSION,
+      settings: { stuckSeconds, loopSeconds },
+    });
   }
 
   dispose(): void {
@@ -269,7 +331,7 @@ export class MapHost {
 
   private startRun(mode: RunMode, label: string): void {
     for (const listener of this.runListeners) listener();
-    this.resetHeat([]);
+    this.resetTotals({ counts: [] });
     this.recorder = this.options.recordRuns()
       ? new RunRecorder(
           { created: new Date().toISOString(), mode: mode as RecordedMode, label },
@@ -292,8 +354,14 @@ export class MapHost {
     for (const listener of this.recordingListeners) listener(this.recording);
   }
 
-  private heatList(): NodeCount[] {
-    return [...this.heat].map(([node, count]) => ({ node, count }));
+  private heatMessage(): HeatResetMessage {
+    return {
+      type: 'heat/reset',
+      counts: [...this.heat].map(([node, count]) => ({ node, count })),
+      errors: [...this.errors].map(([node, count]) => ({ node, count })),
+      exceptions: [...this.exceptions.values()],
+      time: [...this.times].map(([node, t]) => ({ node, total: t.total, own: t.own })),
+    };
   }
 
   private withRuntimeEdges(graph: Graph): Graph {
@@ -346,19 +414,24 @@ export class MapHost {
           log.warn(`Webview protocol ${message.protocol} != extension ${PROTOCOL_VERSION}`);
         }
         this.connected = true;
-        this.panel?.post({ type: 'init', protocol: PROTOCOL_VERSION, settings: {} });
+        this.postSettings();
         this.panel?.post({ type: 'map/status', ...this.mapProgress });
         this.sendGraph();
         this.panel?.post({ type: 'run/state', ...this.runState });
-        this.panel?.post({ type: 'heat/reset', counts: this.heatList() });
+        this.panel?.post(this.heatMessage());
         this.panel?.post({ type: 'replay/state', ...this.replayState });
         if (this.pendingReveal !== undefined) {
           this.panel?.post({ type: 'reveal', node: this.pendingReveal });
           this.pendingReveal = undefined;
         }
+        if (this.compare) this.panel?.post(this.compare);
+        if (this.pendingFind) {
+          this.panel?.post({ type: 'find' });
+          this.pendingFind = false;
+        }
         break;
       case 'open':
-        void this.open(message.node);
+        void this.open(message.node, message.line);
         break;
       case 'expand':
       case 'collapse':
@@ -376,3 +449,6 @@ export class MapHost {
     }
   }
 }
+
+/** Calls, exceptions and time of a run: a `heat/reset` message without its type. */
+export type RunTotals = Omit<HeatResetMessage, 'type'>;

@@ -44,7 +44,7 @@ Python tracer ─TCP► LiveServer ───┘        │                      
    - `Throttle` coalesces updates to at most 30 per second.
 5. **Webview**: Svelte 5 for the UI around the graph (toolbar, legend, status, and later the timeline).
    - ★ **Cytoscape owns the graph elements. The graph is never Svelte reactive state** (that would be too large and too slow). Svelte runes hold UI state only.
-   - fcose layout for compound nodes. ★ **Activity is drawn on an overlay canvas above Cytoscape** (`graph/highlight.ts`), never by restyling elements: a full Cytoscape redraw of ~6,000 elements costs 100+ ms on this machine (measured 2–4 fps), while the overlay only draws the running nodes and stack edges (60 fps on 2,100 nodes in VS Code). Edges are straight so the overlay can trace them from their endpoints. Panning uses `textureOnViewport`.
+   - Module layout (`shared/module-layout.ts`, dagre left to right; grid above 40 connected files) replaced fcose in the HUD redesign. ★ **Activity is drawn on an overlay canvas above Cytoscape** (`graph/highlight.ts`), never by restyling elements: a full Cytoscape redraw of ~6,000 elements costs 100+ ms on this machine (measured 2–4 fps), while the overlay only draws the running nodes and stack edges (60 fps on 2,100 nodes in VS Code). Edges are straight so the overlay can trace them from their endpoints. Panning uses `textureOnViewport`.
    - Colours come from `--vscode-*` CSS variables, and the map restyles when the theme changes.
    - CSP: `default-src 'none'; script-src 'nonce-X'; style-src ${cspSource}; img-src ${cspSource} data:; font-src ${cspSource}`. Svelte CSS is emitted to a file, not injected.
    - `WebviewPanelSerializer` restores the panel after a window reload.

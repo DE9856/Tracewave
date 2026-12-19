@@ -1,5 +1,5 @@
 # Plan: build Tracewave (VS Code extension, see `PLAN.md` at repo root for full detail)
-Created 2026-12-19 · Updated 2026-12-19
+Created 2026-12-19 · Updated 2026-12-19 (steps 6-14 added: user's order 7,1,2,3,6,5,8,9,4)
 
 ## Steps
 - [x] 0. Scaffold: TS + esbuild + Svelte 5, "Tracewave: Open Map" panel with ready/init handshake, tests, CI; done when build/lint/test pass and F5 shows "connected"
@@ -7,7 +7,16 @@ Created 2026-12-19 · Updated 2026-12-19
 - [x] 2. Static map from language servers (symbols + call hierarchy), file-level view, per-file cache (verified by the user 2026-12-19)
 - [x] 3. Debug mode via DAP tracker (stack → nodes, glow, follow activeStackItem) (verified by the user 2026-12-19)
 - [x] 4. Live mode for Python (stdlib tracer, TCP + token, Pseudoterminal launcher) (committed 713d40d, with the built-in Python mapper)
-- [ ] 5. Polish: heatmap, record/replay timeline, thread colours, publish (vsce + ovsx) (5.1-5.4 done + packaging 2026-12-19; user: F5 check, GIF, publisher ID, repo URL, publish)
+- [ ] 5. Polish: heatmap, record/replay timeline, thread colours, publish (vsce + ovsx) (5.1-5.4 done + packaging + HUD redesign with error info 2026-12-19; user: F5 check, commit, GIF, publisher ID, repo URL, publish)
+- [x] 6. Live mode for JavaScript/TypeScript (Node): preload + worker using the inspector (sampling stacks, precise-coverage call counts), same NDJSON protocol; done when a .js/.ts file runs with the map lit and tests pass (done 2026-12-19: 96 unit, integration green, ~5x on call-heavy code)
+- [x] 7. Exception names: tracer sends type/message; badge "! ValueError", message in tooltip
+- [x] 8. "stuck at file:line" in the stuck/looping hints, click opens the line
+- [x] 9. Route call lines around modules instead of through chips
+- [x] 10. Find a function: search box (Ctrl+F in the map) that jumps to and highlights it
+- [x] 11. Time per function (total/self) from enter/return: heatmap by time + slowest list
+- [x] 12. Compare two recordings (more/less/new/failed per function)
+- [x] 13. Sampling mode (lower overhead) for Python live runs, and stacks-only (no coverage) for Node
+- [ ] 14. User's F5 check in real VS Code, then commit (user)
 
 ## Constraints and decisions
 - Repo root = this folder; user does git init and all GitHub work, Claude never pushes.

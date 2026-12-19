@@ -30,8 +30,22 @@ VS Code extension that maps a project and lights up running code. Full plan and 
 ## Tracer rules (python/tracewave_tracer)
 - Caches keyed by id(code) must keep the code object alive, or a freed id gets reused.
 - Each traced thread writes only its own state; the flusher never swaps a container a thread may be writing.
+- Registration uses an RLock: uncaught() registers codes from the user's thread while setprofile is
+  still on, and the filter's own calls re-enter registration.
+- Sampling backend (TRACEWAVE_MODE=sample) keeps no frame objects between samples (only ids):
+  holding a frame keeps the program's locals alive. Sampled call counts are estimates.
 - Test both backends locally: this machine has 3.11 (setprofile) and a uv Python 3.12 for sys.monitoring
   (TRACEWAVE_PYTHON=%APPDATA%\uv\python\cpython-3.12.13-windows-x86_64-none\python.exe).
+
+## Node tracer rules (src/node-tracer, bundled to dist/node-tracer/*.cjs)
+- preload.cjs (via `--require`) starts worker.cjs only on the main thread, then Atomics.waits for it
+  at start and at exit; the inspector keeps answering during the wait. No dependencies.
+- The worker needs a ref'd timer to stay alive; its console goes nowhere: warn with fs.writeSync(2).
+- Script URLs are `file:` URLs, except type-stripped TypeScript (a plain path): use scriptPath().
+- Disconnect the inspector session before exit, or Node prints "Waiting for the debugger…".
+- Stacks-only mode (TRACEWAVE_MODE=sample) skips precise coverage and sets `--no-use-osr`: OSR code
+  is attributed to the caller after a profiler restart. V8 also drops top frames from some samples,
+  so a shorter stack counts as a return only after RETURN_SAMPLES samples.
 
 ## Code style
 - TypeScript strict, ES2022, no `any` (use `unknown` + guards), named exports only, kebab-case file names.
@@ -41,7 +55,8 @@ VS Code extension that maps a project and lights up running code. Full plan and 
   `from __future__ import annotations`). It must never crash or alter the user's program: catch, warn on stderr, continue.
 
 ## Dependencies
-- Runtime (bundled into the webview): cytoscape, cytoscape-fcose. Nothing else without asking the user first.
+- Runtime (bundled into the webview): cytoscape, @dagrejs/dagre (module layout). Nothing else without asking the user first.
+- Fonts: Chakra Petch SemiBold + Martian Mono (OFL) in media/fonts, bundled by esbuild's file loader next to main.css.
 
 ## Gotchas
 - TypeScript is pinned to ~6.0: typescript-eslint does not support TS 7 yet.

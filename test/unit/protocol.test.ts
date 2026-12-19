@@ -50,6 +50,15 @@ describe('shared/protocol guards', () => {
       { type: 'graph/patch' },
       { type: 'run/state', mode: 'demo', label: 'Demo' },
       { type: 'activity', t: 1, stacks: [{ thread: 1, frames: ['a', 'b'] }], touched: [] },
+      {
+        type: 'activity',
+        t: 1,
+        stacks: [],
+        touched: [],
+        errors: [{ node: 'a', count: 1 }],
+        exceptions: [{ node: 'a', type: 'ValueError', message: 'bad' }],
+      },
+      { type: 'heat/reset', counts: [], exceptions: [{ node: 'a', type: 'E', message: '' }] },
       { type: 'reveal', node: 'a.py::f' },
     ]) {
       assert.ok(isExtToWebview(ok), JSON.stringify(ok));
@@ -67,6 +76,7 @@ describe('shared/protocol guards', () => {
       { type: 'run/state', mode: 'running' },
       { type: 'activity', t: 1, stacks: [{ thread: '1', frames: [] }], touched: [] },
       { type: 'activity', t: 1, stacks: [], touched: [{ node: 'a' }] },
+      { type: 'activity', t: 1, stacks: [], touched: [], exceptions: [{ node: 'a', type: 'E' }] },
     ]) {
       assert.equal(isExtToWebview(bad), false, JSON.stringify(bad));
     }

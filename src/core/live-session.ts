@@ -3,7 +3,7 @@
 // Code objects resolve to map nodes through a callback, cached per code id.
 
 import type { NodeId } from '../shared/model';
-import type { ThreadStack } from '../shared/protocol';
+import type { ExceptionInfo, NodeTime, ThreadStack } from '../shared/protocol';
 
 export const TRACER_PROTOCOL_VERSION = 1;
 
@@ -29,6 +29,12 @@ export interface LiveUpdate {
   stacks: ThreadStack[];
   /** Nodes entered since the previous batch, with how often. */
   touched: { node: NodeId; count: number }[];
+  /** Nodes left by an exception since the previous batch. */
+  errors?: { node: NodeId; count: number }[];
+  /** Type and message of the newest exception per node, when the tracer sends them. */
+  exceptions?: ExceptionInfo[];
+  /** Seconds in calls that finished since the previous batch (functions sharing a node add up). */
+  time?: NodeTime[];
   /** The running line of the first thread: absolute file and 0-based line. */
   line?: { file: string; line: number };
 }
@@ -39,6 +45,9 @@ const isRecord = (value: unknown): value is Json =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const isInt = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value);
+
+const isSeconds = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
 export function isTracerHello(value: unknown): value is TracerHello {
   return (
@@ -116,6 +125,9 @@ export class LiveSession {
       // The main thread first: its running line is the one highlighted in the editor.
       .sort((a, b) => this.rank(a) - this.rank(b));
 
+    // Calls per thread (newer tracers): lets the map tell which thread is making progress.
+    const perThread = isRecord(message['tcounts']) ? message['tcounts'] : undefined;
+    const lines = isRecord(message['lines']) ? message['lines'] : {};
     const stacks: ThreadStack[] = [];
     for (const thread of threads) {
       const raw = rawStacks[String(thread)];
@@ -128,12 +140,25 @@ export class LiveSession {
         if (node !== undefined && node !== frames[frames.length - 1]) frames.push(node);
       }
       if (frames.length === 0) continue;
+      const stack: ThreadStack = { thread: this.threadId(thread), frames };
       const name = this.threadNames.get(thread);
-      stacks.push(
-        name === undefined
-          ? { thread: this.threadId(thread), frames }
-          : { thread: this.threadId(thread), name, frames },
-      );
+      if (name !== undefined) stack.name = name;
+      if (perThread) {
+        const raw = perThread[String(thread)];
+        const entered = new Map<NodeId, number>();
+        for (const [cid, count] of Object.entries(isRecord(raw) ? raw : {})) {
+          const node = this.node(Number(cid));
+          if (node !== undefined && isInt(count))
+            entered.set(node, (entered.get(node) ?? 0) + count);
+        }
+        stack.entered = [...entered].map(([node, count]) => ({ node, count }));
+      }
+      // The sampled line, when it belongs to the top frame (it is the innermost project frame).
+      const at = lines[String(thread)];
+      if (Array.isArray(at) && isInt(at[0]) && isInt(at[1]) && this.node(at[0]) === frames[0]) {
+        stack.line = Math.max(0, at[1] - 1);
+      }
+      stacks.push(stack);
     }
 
     const counts = isRecord(message['counts']) ? message['counts'] : {};
@@ -143,11 +168,42 @@ export class LiveSession {
       if (node !== undefined && isInt(count)) touched.set(node, (touched.get(node) ?? 0) + count);
     }
 
+    const rawErrors = isRecord(message['errors']) ? message['errors'] : {};
+    const errors = new Map<NodeId, number>();
+    for (const [cid, count] of Object.entries(rawErrors)) {
+      const node = this.node(Number(cid));
+      if (node !== undefined && isInt(count)) errors.set(node, (errors.get(node) ?? 0) + count);
+    }
+
     const update: LiveUpdate = {
       stacks,
       touched: [...touched].map(([node, count]) => ({ node, count })),
     };
-    const lines = isRecord(message['lines']) ? message['lines'] : {};
+    if (errors.size > 0) update.errors = [...errors].map(([node, count]) => ({ node, count }));
+    const rawExc = isRecord(message['exc']) ? message['exc'] : {};
+    const exceptions = new Map<NodeId, ExceptionInfo>();
+    for (const [cid, info] of Object.entries(rawExc)) {
+      const node = this.node(Number(cid));
+      if (node === undefined || !Array.isArray(info)) continue;
+      const [type, text] = info as unknown[];
+      if (typeof type === 'string' && typeof text === 'string') {
+        exceptions.set(node, { node, type, message: text });
+      }
+    }
+    if (exceptions.size > 0) update.exceptions = [...exceptions.values()];
+    const rawTime = isRecord(message['time']) ? message['time'] : {};
+    const times = new Map<NodeId, NodeTime>();
+    for (const [cid, pair] of Object.entries(rawTime)) {
+      const node = this.node(Number(cid));
+      if (node === undefined || !Array.isArray(pair)) continue;
+      const [total, own] = pair as unknown[];
+      if (!isSeconds(total) || !isSeconds(own)) continue;
+      const t = times.get(node) ?? { node, total: 0, own: 0 };
+      t.total += total;
+      t.own += own;
+      times.set(node, t);
+    }
+    if (times.size > 0) update.time = [...times.values()];
     for (const thread of threads) {
       const entry = lines[String(thread)];
       if (!Array.isArray(entry) || !isInt(entry[0]) || !isInt(entry[1])) continue;

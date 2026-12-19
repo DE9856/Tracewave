@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { DebugState, type StoppedThread } from '../core/debug-state';
 import type { NodeId } from '../shared/model';
-import type { ThreadStack } from '../shared/protocol';
+import type { ExceptionInfo, ThreadStack } from '../shared/protocol';
 import { log } from './log';
 import type { MapHost } from './map-host';
 
@@ -17,6 +17,10 @@ const UPDATE_MS = 33; // at most ~30 updates a second, like the other activity s
 export class DebugTracker implements vscode.Disposable {
   private readonly state = new DebugState();
   private readonly threadIds = new Map<string, number>();
+  /** Exception stops already reported (each is counted once). */
+  private readonly reportedStops = new Set<number>();
+  /** Stops whose exception type and message were sent (they may arrive after the stack). */
+  private readonly reportedExceptions = new Set<number>();
   private readonly disposables: vscode.Disposable[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
   private seen = -1;
@@ -84,6 +88,8 @@ export class DebugTracker implements vscode.Disposable {
       this.lastStacks = [];
       this.lastTop = undefined;
       this.threadIds.clear();
+      this.reportedStops.clear();
+      this.reportedExceptions.clear();
       this.host.setRunState('idle');
       return;
     }
@@ -91,23 +97,36 @@ export class DebugTracker implements vscode.Disposable {
     const threads = this.ordered(this.state.stoppedThreads());
     const stacks: ThreadStack[] = [];
     const runtimeEdges: [NodeId, NodeId][] = [];
+    const errors: { node: NodeId; count: number }[] = [];
+    const exceptions: ExceptionInfo[] = [];
     for (const thread of threads) {
       const frames: NodeId[] = [];
+      let topLine: number | undefined;
       for (const frame of thread.frames) {
         // Frames without a file (sourceReference only) or outside the map are not drawn.
         if (frame.path === undefined || !nodeAt) continue;
         const id = nodeAt(toUri(frame.path), frame.line);
-        if (id !== undefined && id !== frames[frames.length - 1]) frames.push(id);
+        if (id === undefined || id === frames[frames.length - 1]) continue;
+        if (frames.length === 0) topLine = frame.line;
+        frames.push(id);
       }
       if (frames.length === 0) continue;
+      // Paused on an exception: the function where it stopped shows as an error.
+      if (thread.reason === 'exception' && !this.reportedStops.has(thread.stop)) {
+        this.reportedStops.add(thread.stop);
+        errors.push({ node: frames[0] as NodeId, count: 1 });
+      }
+      if (thread.exception && !this.reportedExceptions.has(thread.stop)) {
+        this.reportedExceptions.add(thread.stop);
+        exceptions.push({ node: frames[0] as NodeId, ...thread.exception });
+      }
       for (let i = 0; i + 1 < frames.length; i++) {
         runtimeEdges.push([frames[i + 1] as NodeId, frames[i] as NodeId]);
       }
-      stacks.push(
-        thread.name === undefined
-          ? { thread: this.threadId(thread), frames }
-          : { thread: this.threadId(thread), name: thread.name, frames },
-      );
+      const stack: ThreadStack = { thread: this.threadId(thread), frames };
+      if (thread.name !== undefined) stack.name = thread.name;
+      if (topLine !== undefined) stack.line = topLine;
+      stacks.push(stack);
     }
 
     const paused = threads.length > 0;
@@ -115,7 +134,13 @@ export class DebugTracker implements vscode.Disposable {
     const name = first ? this.state.sessionName(first.session) : undefined;
     this.host.setRunState('debug', paused ? `Paused · ${name ?? 'debug'}` : 'Debugging');
     this.host.addRuntimeEdges(runtimeEdges);
-    this.host.postActivity({ t: Date.now() / 1000, stacks, touched: [] });
+    this.host.postActivity({
+      t: Date.now() / 1000,
+      stacks,
+      touched: [],
+      ...(errors.length > 0 ? { errors } : {}),
+      ...(exceptions.length > 0 ? { exceptions } : {}),
+    });
     this.lastStacks = stacks;
 
     const top = stacks[0]?.frames[0];

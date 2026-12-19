@@ -73,6 +73,7 @@
     max={duration}
     step="0.01"
     value={shown}
+    style:--progress="{duration > 0 ? (shown / duration) * 100 : 0}%"
     aria-label="Position in the recording"
     oninput={(e) => {
       dragging = Number(e.currentTarget.value);
@@ -101,53 +102,71 @@
   .timeline {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.3rem 0.6rem;
-    border-top: 1px solid var(--vscode-panel-border, transparent);
-    background: var(--vscode-sideBar-background, var(--vscode-editor-background));
-    font-size: 0.92em;
+    gap: 9px;
+    height: 34px;
+    padding: 0 8px;
+    border-top: 1px solid var(--tw-line);
+    background: var(--tw-bar);
+    font-family: var(--tw-mono);
+    font-size: 10.5px;
+    color: var(--tw-dim);
   }
 
+  /* The track: tick marks every 10 % under a thin green progress line. */
   input[type='range'] {
     flex: 1;
     min-width: 6rem;
-    accent-color: var(--vscode-charts-orange, #f2a33a);
+    height: 16px;
+    margin: 0;
+    appearance: none;
+    background:
+      linear-gradient(var(--tw-path), var(--tw-path)) 0 50% / var(--progress) 2px no-repeat,
+      linear-gradient(var(--tw-line), var(--tw-line)) 0 50% / 100% 1px no-repeat,
+      repeating-linear-gradient(to right, var(--tw-border) 0 1px, transparent 1px calc(10% - 0.1px))
+        0 100% / 100% 4px no-repeat;
+    cursor: pointer;
+  }
+
+  input[type='range']::-webkit-slider-thumb {
+    appearance: none;
+    width: 3px;
+    height: 14px;
+    background: var(--tw-text);
+    box-shadow: 0 0 6px var(--tw-path);
   }
 
   button,
   select {
-    padding: 0.2rem 0.55rem;
-    border: 1px solid var(--vscode-button-border, transparent);
-    border-radius: 2px;
-    color: var(--vscode-button-secondaryForeground);
-    background: var(--vscode-button-secondaryBackground);
+    height: 22px;
+    padding: 0 6px;
+    border: 1px solid var(--tw-line);
+    border-radius: 0;
+    background: var(--tw-bg);
+    color: var(--tw-text);
     font: inherit;
     cursor: pointer;
   }
 
-  select {
-    color: var(--vscode-dropdown-foreground);
-    background: var(--vscode-dropdown-background);
-    border-color: var(--vscode-dropdown-border, transparent);
+  .play {
+    min-width: 26px;
+    color: var(--tw-path);
+    border-color: color-mix(in srgb, var(--tw-path) 45%, transparent);
   }
 
-  .play {
-    min-width: 2rem;
-    color: var(--vscode-button-foreground);
-    background: var(--vscode-button-background);
+  button:hover {
+    border-color: var(--tw-border);
   }
 
   button:focus-visible,
   select:focus-visible,
   input:focus-visible {
-    outline: 1px solid var(--vscode-focusBorder);
+    outline: 1px solid var(--vscode-focusBorder, var(--tw-path));
     outline-offset: 1px;
   }
 
   .time {
-    font-family: var(--vscode-editor-font-family);
     font-variant-numeric: tabular-nums;
-    color: var(--vscode-descriptionForeground);
+    color: var(--tw-text);
   }
 
   .label {
@@ -155,6 +174,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--vscode-descriptionForeground);
+  }
+
+  @media (max-width: 760px) {
+    .label {
+      display: none;
+    }
   }
 </style>

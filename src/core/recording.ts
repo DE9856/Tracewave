@@ -3,11 +3,16 @@
 
 import type { Graph, NodeId } from '../shared/model';
 import {
+  isExceptionInfo,
+  isNodeTime,
   isMapEdge,
   isMapNode,
   isNodeCount,
   isThreadStack,
+  type ActivityMessage,
+  type ExceptionInfo,
   type NodeCount,
+  type NodeTime,
   type ThreadStack,
 } from '../shared/protocol';
 
@@ -34,7 +39,16 @@ export interface RecordedFrame {
   t: number;
   stacks: ThreadStack[];
   touched: NodeCount[];
+  /** Nodes left by an exception (omitted when none). */
+  errors?: NodeCount[];
+  /** Type and message of those exceptions, when known (omitted when none). */
+  exceptions?: ExceptionInfo[];
+  /** Time spent in calls that finished (omitted when none). */
+  time?: NodeTime[];
 }
+
+/** What a frame may carry besides stacks and entries. */
+export type FrameExtras = Pick<ActivityMessage, 'errors' | 'exceptions' | 'time'>;
 
 export interface Recording {
   header: RecordingHeader;
@@ -62,12 +76,17 @@ export class RunRecorder {
     return this.frames.length;
   }
 
-  add(nowMs: number, stacks: ThreadStack[], touched: NodeCount[]): void {
+  add(nowMs: number, stacks: ThreadStack[], touched: NodeCount[], extras: FrameExtras = {}): void {
+    const { errors, exceptions, time } = extras;
     if (this.frames.length >= this.maxFrames) {
       this.truncated = true;
       return;
     }
-    this.frames.push({ t: seconds(nowMs - this.startMs), stacks, touched });
+    const frame: RecordedFrame = { t: seconds(nowMs - this.startMs), stacks, touched };
+    if (errors && errors.length > 0) frame.errors = errors;
+    if (exceptions && exceptions.length > 0) frame.exceptions = exceptions;
+    if (time && time.length > 0) frame.time = time;
+    this.frames.push(frame);
   }
 
   /** `graph` is the map at the end of the run (it includes calls first seen during the run). */
@@ -159,8 +178,12 @@ export function parseRecording(text: string): Recording {
       truncated = value['truncated'] === true;
       break;
     }
-    const { t, stacks, touched } = value;
+    const { t, stacks, touched, errors, exceptions, time } = value;
     if (
+      (time !== undefined && (!Array.isArray(time) || !time.every(isNodeTime))) ||
+      (errors !== undefined && (!Array.isArray(errors) || !errors.every(isNodeCount))) ||
+      (exceptions !== undefined &&
+        (!Array.isArray(exceptions) || !exceptions.every(isExceptionInfo))) ||
       !isTime(t) ||
       !Array.isArray(stacks) ||
       !stacks.every(isThreadStack) ||
@@ -171,7 +194,13 @@ export function parseRecording(text: string): Recording {
     }
     if (t < previous) throw new RecordingError(`line ${i + 1}: time goes backwards`);
     previous = t;
-    frames.push({ t, stacks, touched });
+    const frame: RecordedFrame = { t, stacks, touched };
+    if (Array.isArray(errors) && errors.length > 0) frame.errors = errors as NodeCount[];
+    if (Array.isArray(exceptions) && exceptions.length > 0) {
+      frame.exceptions = exceptions as ExceptionInfo[];
+    }
+    if (Array.isArray(time) && time.length > 0) frame.time = time as NodeTime[];
+    frames.push(frame);
   }
   return { header, frames, duration: Math.max(duration ?? 0, previous), truncated };
 }

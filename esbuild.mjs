@@ -57,6 +57,20 @@ const appBuilds = [
     external: ['vscode'],
   },
   {
+    // The Node tracer: loaded into the user's program with --require (see src/node-tracer).
+    ...common,
+    entryPoints: {
+      preload: 'src/node-tracer/preload.ts',
+      worker: 'src/node-tracer/worker.ts',
+    },
+    outdir: 'dist/node-tracer',
+    outExtension: { '.js': '.cjs' },
+    platform: 'node',
+    format: 'cjs',
+    target: 'node18',
+    sourcemap: false,
+  },
+  {
     ...common,
     entryPoints: { main: 'src/webview/main.ts' },
     outdir: 'dist/webview',
@@ -64,6 +78,9 @@ const appBuilds = [
     format: 'iife',
     target: 'es2022',
     mainFields: ['svelte', 'browser', 'module', 'main'],
+    // Bundled fonts (media/fonts) are copied next to main.css, which refers to them.
+    loader: { '.ttf': 'file' },
+    assetNames: '[name]',
     conditions: ['svelte', 'browser', production ? 'production' : 'development'],
     plugins: [
       sveltePlugin({

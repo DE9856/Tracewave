@@ -42,6 +42,9 @@ export interface TracewaveTestApi {
   /** Call counts on the map now (heatmap). */
   heatCounts(): Record<NodeId, number>;
   closeReplay(): void;
+  /** Compares two recordings on the map; resolves to the number of changed functions. */
+  compare(before: Recording, after: Recording): Promise<number | undefined>;
+  closeCompare(): void;
 }
 
 export function activate(context: vscode.ExtensionContext): TracewaveTestApi {
@@ -49,7 +52,21 @@ export function activate(context: vscode.ExtensionContext): TracewaveTestApi {
   const host = new MapHost(context.extensionUri, {
     recordRuns: () =>
       vscode.workspace.getConfiguration('tracewave').get<boolean>('recordRuns', true),
+    stuckSeconds: () =>
+      vscode.workspace.getConfiguration('tracewave').get<number>('stuckSeconds', 3),
+    loopSeconds: () =>
+      vscode.workspace.getConfiguration('tracewave').get<number>('loopSeconds', 10),
   });
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (
+        event.affectsConfiguration('tracewave.stuckSeconds') ||
+        event.affectsConfiguration('tracewave.loopSeconds')
+      ) {
+        host.postSettings();
+      }
+    }),
+  );
   const replay = new ReplayController(host);
   context.subscriptions.push(replay);
 
@@ -112,6 +129,8 @@ export function activate(context: vscode.ExtensionContext): TracewaveTestApi {
       replay.open(uri instanceof vscode.Uri ? uri : undefined),
     ),
     vscode.commands.registerCommand('tracewave.closeReplay', () => replay.close()),
+    vscode.commands.registerCommand('tracewave.compareRecordings', () => replay.compare()),
+    vscode.commands.registerCommand('tracewave.closeCompare', () => replay.closeCompare()),
   );
 
   const revealInMap = (uri?: vscode.Uri): void => {
@@ -146,6 +165,7 @@ export function activate(context: vscode.ExtensionContext): TracewaveTestApi {
     vscode.commands.registerCommand('tracewave.revealInMap', (uri?: unknown) =>
       revealInMap(uri instanceof vscode.Uri ? uri : undefined),
     ),
+    vscode.commands.registerCommand('tracewave.findInMap', () => host.find()),
     vscode.window.registerWebviewPanelSerializer(MapPanel.viewType, {
       deserializeWebviewPanel: async (panel) => host.revive(panel),
     }),
@@ -185,6 +205,9 @@ export function activate(context: vscode.ExtensionContext): TracewaveTestApi {
     },
     heatCounts: () => Object.fromEntries(host.heatCounts),
     closeReplay: () => replay.close(),
+    compare: (before, after) =>
+      replay.compare({ recording: before, label: 'before' }, { recording: after, label: 'after' }),
+    closeCompare: () => replay.closeCompare(),
   };
 }
 

@@ -45,11 +45,32 @@ export interface ThreadStack {
   name?: string;
   /** Top first. */
   frames: NodeId[];
+  /**
+   * Functions this thread entered since the previous message, when the source counts calls per
+   * thread (live mode). Omitted when unknown; empty when the thread called nothing.
+   */
+  entered?: NodeCount[];
+  /** The 0-based line running in the top frame (`frames[0]`), when the source knows it. */
+  line?: number;
 }
 
 export interface NodeCount {
   node: NodeId;
   count: number;
+}
+
+/** The last exception that left a node: its type name and the first line of its message. */
+export interface ExceptionInfo {
+  node: NodeId;
+  type: string;
+  message: string;
+}
+
+/** Seconds spent in a node: `total` includes its callees, `own` doesn't. */
+export interface NodeTime {
+  node: NodeId;
+  total: number;
+  own: number;
 }
 
 /** What is running now. Sent at most ~30 times a second. */
@@ -59,6 +80,12 @@ export interface ActivityMessage {
   stacks: ThreadStack[];
   /** Nodes entered since the previous message, with how often. */
   touched: NodeCount[];
+  /** Nodes left by an exception since the previous message (optional, added in 0.1). */
+  errors?: NodeCount[];
+  /** The newest exception per node among `errors`, when the source knows it (optional). */
+  exceptions?: ExceptionInfo[];
+  /** Time spent in calls that finished since the previous message (live mode, optional). */
+  time?: NodeTime[];
 }
 
 /**
@@ -69,6 +96,12 @@ export interface ActivityMessage {
 export interface HeatResetMessage {
   type: 'heat/reset';
   counts: NodeCount[];
+  /** Exceptions per node so far in the run (optional). */
+  errors?: NodeCount[];
+  /** The last exception per node so far in the run (optional). */
+  exceptions?: ExceptionInfo[];
+  /** Time per node so far in the run (optional). */
+  time?: NodeTime[];
 }
 
 export const REPLAY_SPEEDS = [0.25, 0.5, 1, 2, 4, 8] as const;
@@ -99,6 +132,41 @@ export interface RevealMessage {
   node: NodeId;
 }
 
+/** How a function changed between two compared runs. */
+export type ChangeKind =
+  'failed' | 'new' | 'gone' | 'slower' | 'faster' | 'fixed' | 'renamed' | 'same';
+
+export interface CompareChange {
+  node: NodeId;
+  /** The function's id in the earlier run, when it was renamed or moved since. */
+  was?: NodeId;
+  kind: ChangeKind;
+  /** [before, after] */
+  calls: [number, number];
+  errors: [number, number];
+  /** Own seconds, [before, after] (0 when a run has no timings). */
+  own: [number, number];
+}
+
+/**
+ * Shows (or, with `active` false, ends) a comparison of two runs on the map. The map itself
+ * arrives as a normal graph/reset; this marks each changed function.
+ */
+export interface CompareMessage {
+  type: 'compare';
+  active: boolean;
+  before?: string;
+  after?: string;
+  /** Slower/faster were decided by own time (else by calls). */
+  byTime?: boolean;
+  changes?: CompareChange[];
+}
+
+/** Opens the map's search box ("Find in Map", Ctrl+F while the map is focused). */
+export interface FindMessage {
+  type: 'find';
+}
+
 export type ExtToWebview =
   | InitMessage
   | GraphResetMessage
@@ -107,6 +175,8 @@ export type ExtToWebview =
   | ActivityMessage
   | MapStatusMessage
   | RevealMessage
+  | FindMessage
+  | CompareMessage
   | HeatResetMessage
   | ReplayStateMessage;
 
@@ -120,6 +190,8 @@ export interface ReadyMessage {
 export interface OpenMessage {
   type: 'open';
   node: NodeId;
+  /** 0-based line to select instead of the node's first line. */
+  line?: number;
 }
 
 export interface ExpandMessage {
@@ -141,7 +213,15 @@ export interface LogMessage {
 
 /** Timeline controls. `start` replays the last run; `close` returns to the workspace map. */
 export type ReplayControlMessage =
-  | { type: 'replay/start' | 'replay/play' | 'replay/pause' | 'replay/close' }
+  | {
+      type:
+        | 'replay/start'
+        | 'replay/play'
+        | 'replay/pause'
+        | 'replay/close'
+        | 'compare/start'
+        | 'compare/close';
+    }
   | { type: 'replay/seek'; t: number }
   | { type: 'replay/speed'; speed: number };
 
@@ -209,12 +289,59 @@ export function isThreadStack(value: unknown): value is ThreadStack {
     isRecord(value) &&
     typeof value['thread'] === 'number' &&
     (value['name'] === undefined || isString(value['name'])) &&
-    isArrayOf(value['frames'], isString)
+    isArrayOf(value['frames'], isString) &&
+    (value['entered'] === undefined || isArrayOf(value['entered'], isNodeCount)) &&
+    (value['line'] === undefined || isFiniteNumber(value['line']))
   );
 }
 
 export function isNodeCount(value: unknown): value is NodeCount {
   return isRecord(value) && isString(value['node']) && typeof value['count'] === 'number';
+}
+
+const CHANGE_KINDS: ReadonlySet<string> = new Set<ChangeKind>([
+  'failed',
+  'new',
+  'gone',
+  'slower',
+  'faster',
+  'fixed',
+  'renamed',
+  'same',
+]);
+
+const isPair = (value: unknown): value is [number, number] =>
+  Array.isArray(value) && value.length === 2 && value.every(isFiniteNumber);
+
+export function isCompareChange(value: unknown): value is CompareChange {
+  return (
+    isRecord(value) &&
+    isString(value['node']) &&
+    (value['was'] === undefined || isString(value['was'])) &&
+    isString(value['kind']) &&
+    CHANGE_KINDS.has(value['kind']) &&
+    isPair(value['calls']) &&
+    isPair(value['errors']) &&
+    isPair(value['own'])
+  );
+}
+
+export function isNodeTime(value: unknown): value is NodeTime {
+  return (
+    isRecord(value) &&
+    isString(value['node']) &&
+    isFiniteNumber(value['total']) &&
+    isFiniteNumber(value['own'])
+  );
+}
+
+export function isExceptionInfo(value: unknown): value is ExceptionInfo {
+  return (
+    isRecord(value) &&
+    isString(value['node']) &&
+    isString(value['type']) &&
+    isString(value['message'])
+  );
 }
 
 export function isExtToWebview(value: unknown): value is ExtToWebview {
@@ -245,10 +372,18 @@ export function isExtToWebview(value: unknown): value is ExtToWebview {
       return (
         typeof value['t'] === 'number' &&
         isArrayOf(value['stacks'], isThreadStack) &&
-        isArrayOf(value['touched'], isNodeCount)
+        isArrayOf(value['touched'], isNodeCount) &&
+        isOptionalArrayOf(value['errors'], isNodeCount) &&
+        isOptionalArrayOf(value['exceptions'], isExceptionInfo) &&
+        isOptionalArrayOf(value['time'], isNodeTime)
       );
     case 'heat/reset':
-      return isArrayOf(value['counts'], isNodeCount);
+      return (
+        isArrayOf(value['counts'], isNodeCount) &&
+        isOptionalArrayOf(value['errors'], isNodeCount) &&
+        isOptionalArrayOf(value['exceptions'], isExceptionInfo) &&
+        isOptionalArrayOf(value['time'], isNodeTime)
+      );
     case 'replay/state':
       return (
         typeof value['active'] === 'boolean' &&
@@ -268,6 +403,16 @@ export function isExtToWebview(value: unknown): value is ExtToWebview {
       );
     case 'reveal':
       return isString(value['node']);
+    case 'find':
+      return true;
+    case 'compare':
+      return (
+        typeof value['active'] === 'boolean' &&
+        (value['before'] === undefined || isString(value['before'])) &&
+        (value['after'] === undefined || isString(value['after'])) &&
+        (value['byTime'] === undefined || typeof value['byTime'] === 'boolean') &&
+        isOptionalArrayOf(value['changes'], isCompareChange)
+      );
     default:
       return false;
   }
@@ -279,7 +424,9 @@ export function isWebviewToExt(value: unknown): value is WebviewToExt {
     case 'ready':
       return typeof value['protocol'] === 'number';
     case 'open':
-      return isString(value['node']);
+      return (
+        isString(value['node']) && (value['line'] === undefined || isFiniteNumber(value['line']))
+      );
     case 'expand':
     case 'collapse':
       return isString(value['file']);
@@ -291,6 +438,8 @@ export function isWebviewToExt(value: unknown): value is WebviewToExt {
     case 'replay/play':
     case 'replay/pause':
     case 'replay/close':
+    case 'compare/start':
+    case 'compare/close':
       return true;
     case 'replay/seek':
       return isFiniteNumber(value['t']);

@@ -62,6 +62,33 @@ describe('core/live-session', () => {
     s.handle({ k: 'thread', id: 555, name: 'MainThread' });
   };
 
+  it('attaches per-thread calls to each stack when the tracer sends them', () => {
+    const s = new LiveSession(resolve);
+    announce(s);
+    const update = s.handle({
+      k: 'batch',
+      t: 0.5,
+      ev: [],
+      dropped: 0,
+      stacks: { '777': [2, 3], '555': [1, 2] },
+      lines: {},
+      counts: { '3': 2, '4': 5 },
+      tcounts: { '777': { '3': 2, '4': 5 } },
+    });
+    const byName = new Map(update?.stacks.map((st) => [st.name, st.entered]));
+    assert.deepEqual(byName.get('worker'), [{ node: 'n:total', count: 7 }]);
+    assert.deepEqual(byName.get('MainThread'), [], 'listed, called nothing');
+    const old = s.handle({
+      k: 'batch',
+      t: 1,
+      ev: [],
+      dropped: 0,
+      stacks: { '555': [1] },
+      counts: {},
+    });
+    assert.equal(old?.stacks[0]?.entered, undefined, 'older tracers: unknown, not "no calls"');
+  });
+
   it('turns a batch into top-first stacks, main thread first, with touched counts and line', () => {
     const s = new LiveSession(resolve);
     announce(s);
@@ -74,11 +101,21 @@ describe('core/live-session', () => {
       stacks: { '777': [2, 3], '555': [1, 2, 3, 4] },
       lines: { '777': [3, 41], '555': [4, 42] },
       counts: { '3': 2, '4': 5, '99': 1 },
+      errors: { '3': 1, '99': 4 },
+      exc: { '3': ['ValueError', 'bad input'], '99': ['KeyError', 'x'], '4': 'not a pair' },
+      time: { '3': [0.5, 0.25], '4': [0.25, 0.125], '99': [9, 9], '2': [-1, 0] },
     });
+    // 3 and 4 both resolve to n:total: their times add up; unknown codes and bad values are skipped.
+    assert.deepEqual(update?.time, [{ node: 'n:total', total: 0.75, own: 0.375 }]);
+    assert.deepEqual(update?.errors, [{ node: 'n:total', count: 1 }]);
+    assert.deepEqual(update?.exceptions, [
+      { node: 'n:total', type: 'ValueError', message: 'bad input' },
+    ]);
     assert.deepEqual(update?.stacks, [
       // 3 and 4 resolve to the same node: collapsed into one frame
-      { thread: 1, name: 'MainThread', frames: ['n:total', 'n:main', 'n:module'] },
-      { thread: 2, name: 'worker', frames: ['n:total', 'n:main'] },
+      // each with the running line of its top frame (0-based)
+      { thread: 1, name: 'MainThread', frames: ['n:total', 'n:main', 'n:module'], line: 41 },
+      { thread: 2, name: 'worker', frames: ['n:total', 'n:main'], line: 40 },
     ]);
     assert.deepEqual(update?.touched, [{ node: 'n:total', count: 7 }]);
     assert.deepEqual(update?.line, { file: '/w/app.py', line: 41 });

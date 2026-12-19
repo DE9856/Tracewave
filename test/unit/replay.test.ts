@@ -7,7 +7,12 @@ import {
   type Recording,
 } from '../../src/core/recording';
 import { nearestSpeed, ReplayPlayer, TRAIL_SECONDS, type Clock } from '../../src/core/replay';
-import type { NodeCount, ThreadStack } from '../../src/shared/protocol';
+import type {
+  ActivityMessage,
+  HeatResetMessage,
+  NodeCount,
+  ThreadStack,
+} from '../../src/shared/protocol';
 
 const graph = {
   nodes: [
@@ -42,7 +47,11 @@ function sample(): Recording {
   recorder.add(5000, stack('a.py::f'), [{ node: 'a.py::f', count: 1 }]);
   recorder.add(6000, stack('a.py::g', 'a.py::f'), [{ node: 'a.py::g', count: 1 }]);
   recorder.add(6500, stack('a.py::f'), []);
-  recorder.add(7000, stack('a.py::g', 'a.py::f'), [{ node: 'a.py::g', count: 3 }]);
+  recorder.add(7000, stack('a.py::g', 'a.py::f'), [{ node: 'a.py::g', count: 3 }], {
+    errors: [{ node: 'a.py::g', count: 1 }],
+    exceptions: [{ node: 'a.py::g', type: 'ValueError', message: 'bad input' }],
+    time: [{ node: 'a.py::g', total: 0.5, own: 0.25 }],
+  });
   recorder.add(8000, [], []);
   return recorder.finish(9000, graph, ['a.py']);
 }
@@ -89,8 +98,12 @@ function player(recording = sample()): { p: ReplayPlayer; out: Output; clock: Fa
   const p = new ReplayPlayer(
     recording,
     {
-      heat: (c) => out.heat.push(c),
-      activity: (stacks, touched) => out.activity.push({ stacks, touched }),
+      heat: (totals) => {
+        out.heat.push(totals.counts);
+      },
+      activity: ({ stacks, touched }) => {
+        out.activity.push({ stacks, touched });
+      },
       state: (s) => out.playing.push(s.playing),
     },
     clock,
@@ -207,6 +220,38 @@ describe('core/replay', () => {
       stacks: stack('a.py::f'),
       touched: [{ node: 'a.py::f', count: 1 }],
     });
+  });
+
+  it('replays exceptions and time: in the totals after a seek, and as they happen', () => {
+    const clock = new FakeClock();
+    const totals: Omit<HeatResetMessage, 'type'>[] = [];
+    const updates: Omit<ActivityMessage, 'type' | 't'>[] = [];
+    const p = new ReplayPlayer(
+      sample(),
+      {
+        heat: (t) => {
+          totals.push(t);
+        },
+        activity: (u) => {
+          updates.push(u);
+        },
+        state: () => undefined,
+      },
+      clock,
+    );
+    p.seek(2.5);
+    const valueError = { node: 'a.py::g', type: 'ValueError', message: 'bad input' };
+    assert.deepEqual(totals[0]?.errors, [{ node: 'a.py::g', count: 1 }]);
+    assert.deepEqual(totals[0]?.exceptions, [valueError]);
+    assert.deepEqual(totals[0]?.time, [{ node: 'a.py::g', total: 0.5, own: 0.25 }]);
+    p.seek(0);
+    assert.equal(totals[1]?.errors, undefined, 'nothing yet at the start');
+    p.play();
+    clock.advance(5000);
+    const late = updates.find((u) => u.exceptions !== undefined);
+    assert.deepEqual(late?.errors, [{ node: 'a.py::g', count: 1 }]);
+    assert.deepEqual(late?.exceptions, [valueError]);
+    assert.deepEqual(late?.time, [{ node: 'a.py::g', total: 0.5, own: 0.25 }]);
   });
 
   it('pause stops time; play after the end starts over', () => {

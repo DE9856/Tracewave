@@ -2,7 +2,15 @@
 // plus seeking. Pure: the clock and timers are injected, so tests drive time by hand.
 
 import type { NodeId } from '../shared/model';
-import { REPLAY_SPEEDS, type NodeCount, type ThreadStack } from '../shared/protocol';
+import {
+  REPLAY_SPEEDS,
+  type ActivityMessage,
+  type ExceptionInfo,
+  type HeatResetMessage,
+  type NodeCount,
+  type ThreadStack,
+} from '../shared/protocol';
+import type { RecordedFrame } from './recording';
 import type { Recording } from './recording';
 
 /** How far back a seek re-plays entries, so recently run nodes show their fading trail. */
@@ -10,9 +18,10 @@ export const TRAIL_SECONDS = 1.5;
 const TICK_MS = 33;
 
 export interface ReplayOutput {
-  /** Replace the run's call counts (heatmap). */
-  heat(counts: NodeCount[]): void;
-  activity(stacks: ThreadStack[], touched: NodeCount[]): void;
+  /** Replace the run's totals so far: calls (heatmap), exceptions and time. */
+  heat(totals: Omit<HeatResetMessage, 'type'>): void;
+  /** What happened since the last update. */
+  activity(update: Omit<ActivityMessage, 'type' | 't'>): void;
   /** Position or play state changed. */
   state(state: ReplayPosition): void;
 }
@@ -93,6 +102,7 @@ export class ReplayPlayer {
     const trailFrom = target - TRAIL_SECONDS;
     const counts = new Map<NodeId, number>();
     const trail = new Map<NodeId, number>();
+    const totals = new Totals();
     let stacks: ThreadStack[] = [];
     let i = 0;
     for (; i < frames.length; i++) {
@@ -100,6 +110,7 @@ export class ReplayPlayer {
       if (!frame || frame.t > target) break;
       const into = frame.t > trailFrom ? trail : counts;
       for (const { node, count } of frame.touched) into.set(node, (into.get(node) ?? 0) + count);
+      totals.add(frame);
       for (const stack of frame.stacks) {
         for (const node of stack.frames) if (!counts.has(node)) counts.set(node, 0);
       }
@@ -108,8 +119,8 @@ export class ReplayPlayer {
     this.position = target;
     this.next = i;
     // Counts before the trail window, then the trail as entries: together, the counts up to t.
-    this.output.heat(toCounts(counts));
-    this.output.activity(stacks, toCounts(trail));
+    this.output.heat({ counts: toCounts(counts), ...totals.parts() });
+    this.output.activity({ stacks, touched: toCounts(trail) });
     this.lastTick = this.clock.now();
     this.output.state(this.state);
   }
@@ -152,6 +163,7 @@ export class ReplayPlayer {
     const frames = this.recording.frames;
     let stacks: ThreadStack[] | undefined;
     const touched = new Map<NodeId, number>();
+    const totals = new Totals();
     while (this.next < frames.length) {
       const frame = frames[this.next];
       if (!frame || frame.t > target) break;
@@ -159,10 +171,44 @@ export class ReplayPlayer {
       for (const { node, count } of frame.touched) {
         touched.set(node, (touched.get(node) ?? 0) + count);
       }
+      totals.add(frame);
       this.next++;
     }
     this.position = target;
-    if (stacks !== undefined) this.output.activity(stacks, toCounts(touched));
+    if (stacks !== undefined) {
+      this.output.activity({ stacks, touched: toCounts(touched), ...totals.parts() });
+    }
+  }
+}
+
+/** Exceptions and time of several frames added up (the newest exception per node wins). */
+class Totals {
+  private readonly errors = new Map<NodeId, number>();
+  private readonly exceptions = new Map<NodeId, ExceptionInfo>();
+  private readonly time = new Map<NodeId, { total: number; own: number }>();
+
+  add(frame: RecordedFrame): void {
+    for (const { node, count } of frame.errors ?? []) {
+      this.errors.set(node, (this.errors.get(node) ?? 0) + count);
+    }
+    for (const info of frame.exceptions ?? []) this.exceptions.set(info.node, info);
+    for (const { node, total, own } of frame.time ?? []) {
+      const t = this.time.get(node) ?? { total: 0, own: 0 };
+      t.total += total;
+      t.own += own;
+      this.time.set(node, t);
+    }
+  }
+
+  /** Only the parts that have something, as message fields. */
+  parts(): Pick<ActivityMessage, 'errors' | 'exceptions' | 'time'> {
+    const parts: Pick<ActivityMessage, 'errors' | 'exceptions' | 'time'> = {};
+    if (this.errors.size > 0) parts.errors = toCounts(this.errors);
+    if (this.exceptions.size > 0) parts.exceptions = [...this.exceptions.values()];
+    if (this.time.size > 0) {
+      parts.time = [...this.time].map(([node, t]) => ({ node, total: t.total, own: t.own }));
+    }
+    return parts;
   }
 }
 

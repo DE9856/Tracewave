@@ -58,4 +58,29 @@ describe('live mode (py-basic)', function () {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('compares two runs: nothing changed against itself, a new failure shows', async () => {
+    const api = await activate();
+    const recording = api.lastRecording();
+    assert.ok(recording);
+    const live = api.heatCounts();
+    assert.equal(await api.compare(recording, recording), 0);
+    // The map shows the later run's calls while comparing.
+    assert.deepEqual(api.heatCounts(), live);
+    const failing = {
+      ...recording,
+      frames: [
+        ...recording.frames,
+        {
+          t: recording.duration,
+          stacks: [],
+          touched: [],
+          errors: [{ node: 'shop/pricing.py::total', count: 1 }],
+        },
+      ],
+    };
+    assert.equal(await api.compare(recording, failing), 1);
+    api.closeCompare();
+    assert.deepEqual(api.heatCounts(), live, 'closing the comparison restores the counts');
+  });
 });

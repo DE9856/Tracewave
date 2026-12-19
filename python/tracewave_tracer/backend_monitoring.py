@@ -16,6 +16,14 @@ def available() -> bool:
     return hasattr(sys, "monitoring")
 
 
+def free_tool(mon: Any) -> int:
+    """A sys.monitoring tool id nobody uses, or RuntimeError."""
+    tool = next((i for i in _PREFERRED_TOOL_IDS if mon.get_tool(i) is None), None)
+    if tool is None:
+        raise RuntimeError("no free sys.monitoring tool id (another profiler or debugger is active)")
+    return tool
+
+
 class MonitoringBackend:
     def __init__(self, recorder: Recorder) -> None:
         self._recorder = recorder
@@ -23,9 +31,7 @@ class MonitoringBackend:
 
     def start(self) -> None:
         mon: Any = getattr(sys, "monitoring")
-        tool = next((i for i in _PREFERRED_TOOL_IDS if mon.get_tool(i) is None), None)
-        if tool is None:
-            raise RuntimeError("no free sys.monitoring tool id (another profiler or debugger is active)")
+        tool = free_tool(mon)
         mon.use_tool_id(tool, "tracewave")
         self._tool = tool
         events = mon.events
@@ -35,7 +41,10 @@ class MonitoringBackend:
         # PY_UNWIND and PY_THROW can't be disabled (returning DISABLE there is an error).
         enter_only, leave_only = self._recorder.callbacks(None)
 
+        record_error = self._recorder.error
+
         def on_unwind(code: Any, offset: int, exception: BaseException) -> None:
+            record_error(code, exception)
             leave_only(code)
 
         def on_throw(code: Any, offset: int, exception: BaseException) -> None:

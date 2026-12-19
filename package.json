@@ -50,6 +50,22 @@
         "category": "Tracewave"
       },
       {
+        "command": "tracewave.compareRecordings",
+        "title": "Compare Recordings…",
+        "category": "Tracewave"
+      },
+      {
+        "command": "tracewave.closeCompare",
+        "title": "Close Comparison",
+        "category": "Tracewave"
+      },
+      {
+        "command": "tracewave.findInMap",
+        "title": "Find in Map",
+        "category": "Tracewave",
+        "icon": "$(search)"
+      },
+      {
         "command": "tracewave.runLive",
         "title": "Run with Live Map",
         "category": "Tracewave",
@@ -96,6 +112,14 @@
         "category": "Tracewave (dev)"
       }
     ],
+    "keybindings": [
+      {
+        "command": "tracewave.findInMap",
+        "key": "ctrl+f",
+        "mac": "cmd+f",
+        "when": "activeWebviewPanelId == 'tracewave.map'"
+      }
+    ],
     "menus": {
       "commandPalette": [
         {
@@ -109,6 +133,10 @@
         {
           "command": "tracewave.stopLive",
           "when": "tracewave.liveRunning"
+        },
+        {
+          "command": "tracewave.closeCompare",
+          "when": "tracewave.comparing"
         },
         {
           "command": "tracewave.replayLastRun",
@@ -137,7 +165,7 @@
         },
         {
           "command": "tracewave.runLive",
-          "when": "resourceLangId == python",
+          "when": "resourceLangId == python || resourceExtname =~ /^\\.[cm]?[jt]s$/",
           "group": "navigation@91"
         },
         {
@@ -149,7 +177,7 @@
       "editor/title": [
         {
           "command": "tracewave.runLive",
-          "when": "resourceLangId == python && !tracewave.liveRunning",
+          "when": "(resourceLangId == python || resourceExtname =~ /^\\.[cm]?[jt]s$/) && !tracewave.liveRunning",
           "group": "navigation@50"
         },
         {
@@ -214,6 +242,28 @@
           "markdownDescription": "Python interpreter for **Run with Live Map**. Empty: the interpreter selected in the Python extension, else `py -3` (Windows) or `python3`.",
           "order": 5
         },
+        "tracewave.nodePath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Node.js for **Run with Live Map** on JavaScript and TypeScript files (Node 18+; TypeScript needs 22.18+ for its built-in type stripping). Empty: `node` on the PATH.",
+          "order": 5
+        },
+        "tracewave.liveMode": {
+          "type": "string",
+          "enum": [
+            "exact",
+            "counts",
+            "sampled"
+          ],
+          "enumDescriptions": [
+            "Count and time every call, and follow every call on the stack. Slowest on code that makes many small calls of its own.",
+            "Count every call exactly, but read stacks and times from samples. About 3× faster than exact on Python; the same as exact on Node.",
+            "Look at the running code a few hundred times a second instead. Close to full speed; call counts and times are estimates and quick calls can be missed."
+          ],
+          "default": "counts",
+          "markdownDescription": "How **Run with Live Map** watches the program. `counts` (the default) keeps exact call counts at a fraction of the cost of `exact`; `exact` also follows every call on the stack and times each one; `sampled` is for long or heavy runs where even `counts` is too slow.",
+          "order": 5
+        },
         "tracewave.liveLineHighlight": {
           "type": "boolean",
           "default": true,
@@ -225,6 +275,20 @@
           "default": true,
           "markdownDescription": "Keep the last live run, debug session or demo in memory, so it can be replayed (**Tracewave: Replay Last Run**) or saved as a `.tracewave.jsonl` recording.",
           "order": 7
+        },
+        "tracewave.stuckSeconds": {
+          "type": "number",
+          "default": 3,
+          "minimum": 0,
+          "markdownDescription": "While code runs, mark a function as **stuck?** when its thread's call stack hasn't changed and no calls happened for this many seconds (an endless loop, or waiting on input, a lock or the network). Not used while the debugger is paused. `0` turns it off.",
+          "order": 8
+        },
+        "tracewave.loopSeconds": {
+          "type": "number",
+          "default": 10,
+          "minimum": 0,
+          "markdownDescription": "While code runs, mark a function as **looping?** when it has stayed on the call stack this many seconds and its thread only calls functions it already called (an endless loop that calls helpers). A long batch job or a server's main loop also shows it. `0` turns it off.",
+          "order": 9
         }
       }
     }
@@ -234,9 +298,9 @@
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "vscode:prepublish": "node scripts/clean.mjs && node esbuild.mjs --production",
-    "lint": "eslint . && tsc -p tsconfig.json && svelte-check --tsconfig ./tsconfig.webview.json --fail-on-warnings && prettier --check .",
+    "lint": "eslint . && tsc -p tsconfig.json && tsc -p tsconfig.webview.json --noEmit && svelte-check --tsconfig ./tsconfig.webview.json --fail-on-warnings && prettier --check .",
     "format": "prettier --write .",
-    "test:unit": "node esbuild.mjs --tests && mocha \"out/test/unit/**/*.test.js\"",
+    "test:unit": "node esbuild.mjs && node esbuild.mjs --tests && mocha \"out/test/unit/**/*.test.js\"",
     "test:integration": "node esbuild.mjs && node esbuild.mjs --tests && vscode-test",
     "test:py": "node scripts/test-py.mjs",
     "test": "npm run test:unit && npm run test:py && npm run test:integration",
@@ -266,7 +330,7 @@
     "typescript-eslint": "^8.76.0"
   },
   "dependencies": {
-    "cytoscape": "^3.35.1",
-    "cytoscape-fcose": "^2.2.0"
+    "@dagrejs/dagre": "^3.1.5",
+    "cytoscape": "^3.35.1"
   }
 }

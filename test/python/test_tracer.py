@@ -98,8 +98,10 @@ def run(
     backend: str,
     port: Optional[int] = None,
     traced: bool = True,
+    mode: str = "exact",
 ) -> Run:
     env = dict(os.environ)
+    env["TRACEWAVE_MODE"] = mode
     env["PYTHONPATH"] = PYTHON_DIR
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
@@ -232,6 +234,245 @@ class TracerTest(unittest.TestCase):
                 self.assertEqual(r.stderr, plain.stderr)
                 self.assertNotIn("tracewave_tracer", r.stderr)
                 self.assertEqual(r.messages[-1], {"k": "bye", "exit": 1})
+
+    def test_counts_calls_per_thread(self) -> None:
+        write(
+            self.folder,
+            "app.py",
+            """
+            import threading
+            def work(n):
+                for _ in range(n):
+                    tick()
+            def tick():
+                pass
+            t = threading.Thread(target=work, args=(30,))
+            t.start()
+            t.join()
+            work(5)
+            """,
+        )
+        for backend in BACKENDS:
+            with self.subTest(backend=backend):
+                r = run(self.folder, ["app.py"], backend)
+                per_thread: Dict[str, int] = {}
+                total = 0
+                for batch in r.batches:
+                    for ident, counts in batch.get("tcounts", {}).items():
+                        for cid, n in counts.items():
+                            if r.name(int(cid)) == "tick":
+                                per_thread[ident] = per_thread.get(ident, 0) + n
+                    total += sum(n for cid, n in batch["counts"].items() if r.name(int(cid)) == "tick")
+                self.assertEqual(sorted(per_thread.values()), [5, 30])
+                self.assertEqual(total, 35)
+
+    def test_reports_functions_left_by_an_exception(self) -> None:
+        write(
+            self.folder,
+            "app.py",
+            """
+            def parse(s):
+                return int(s)
+            def safe(s):
+                try:
+                    return parse(s)
+                except ValueError:
+                    return 0
+            def boom():
+                return 1 / 0
+            safe("x")
+            safe("1")
+            boom()
+            """,
+        )
+        for backend in BACKENDS:
+            with self.subTest(backend=backend):
+                r = run(self.folder, ["app.py"], backend)
+                self.assertEqual(r.code, 1)
+                errors: Dict[str, int] = {}
+                for batch in r.batches:
+                    for cid, n in batch.get("errors", {}).items():
+                        errors[r.name(int(cid))] = errors.get(r.name(int(cid)), 0) + n
+                self.assertEqual(errors.get("boom"), 1)  # the uncaught one, on every backend
+                self.assertNotIn("safe", errors)  # caught the exception
+                if backend == "monitoring":
+                    self.assertEqual(errors.get("parse"), 1)  # raised, caught by its caller
+                exc: Dict[str, List[str]] = {}
+                for batch in r.batches:
+                    for cid, info in batch.get("exc", {}).items():
+                        exc[r.name(int(cid))] = info
+                self.assertEqual(exc.get("boom"), ["ZeroDivisionError", "division by zero"])
+                if backend == "monitoring":
+                    self.assertEqual(
+                        exc.get("parse"),
+                        ["ValueError", "invalid literal for int() with base 10: 'x'"],
+                    )
+
+    def test_times_each_function_total_and_own(self) -> None:
+        write(
+            self.folder,
+            "app.py",
+            """
+            import time
+            def leaf():
+                time.sleep(0.05)
+            def mid():
+                leaf()
+                leaf()
+            def rec(n):
+                if n:
+                    rec(n - 1)
+                else:
+                    time.sleep(0.03)
+            mid()
+            rec(3)
+            """,
+        )
+        for backend in BACKENDS:
+            with self.subTest(backend=backend):
+                r = run(self.folder, ["app.py"], backend)
+                self.assertEqual(r.code, 0, r.stderr)
+                total: Dict[str, float] = {}
+                own: Dict[str, float] = {}
+                for batch in r.batches:
+                    for cid, (t, o) in batch.get("time", {}).items():
+                        name = r.name(int(cid))
+                        total[name] = total.get(name, 0.0) + t
+                        own[name] = own.get(name, 0.0) + o
+                # Sleeps are at least as long as asked; allow generous slack above.
+                self.assertGreaterEqual(total["leaf"], 0.099)
+                self.assertLess(total["leaf"], 0.5)
+                self.assertAlmostEqual(own["leaf"], total["leaf"], delta=0.02)
+                self.assertGreaterEqual(total["mid"], total["leaf"])
+                self.assertLess(own["mid"], 0.02, "callees' time is not mid's own")
+                # Recursion: total counted once, not once per level (4 levels).
+                self.assertGreaterEqual(total["rec"], 0.029)
+                self.assertLess(total["rec"], 0.2)
+                self.assertAlmostEqual(own["rec"], total["rec"], delta=0.02)
+                self.assertGreaterEqual(total["<module>"], 0.13)
+
+    def test_sampling_mode_estimates_stacks_calls_and_time(self) -> None:
+        write(
+            self.folder,
+            "app.py",
+            """
+            import time
+            def spin(seconds):
+                end = time.perf_counter() + seconds
+                while time.perf_counter() < end:
+                    pass
+            def work():
+                spin(0.3)
+            def boom():
+                raise ValueError("bad input")
+            for _ in range(3):
+                work()
+            print("done")
+            boom()
+            """,
+        )
+        r = run(self.folder, ["app.py"], "auto", mode="sample")
+        self.assertEqual(r.code, 1, r.stderr)
+        self.assertEqual(r.stdout.strip(), "done", "the program runs as usual")
+        self.assertIn("ValueError: bad input", r.stderr)
+        self.assertNotIn("[tracewave]", r.stderr)
+        hello = next(m for m in r.messages if m["k"] == "hello")
+        self.assertEqual(hello["impl"], "sampling")
+        stacks = [
+            [r.name(c) for c in s] for b in r.batches for s in b["stacks"].values()
+        ]
+        self.assertIn(["<module>", "work", "spin"], stacks)
+        counts: Dict[str, int] = {}
+        own: Dict[str, float] = {}
+        total: Dict[str, float] = {}
+        errors: Dict[str, int] = {}
+        for batch in r.batches:
+            self.assertEqual(batch["ev"], [], "no per-call events while sampling")
+            for cid, n in batch["counts"].items():
+                counts[r.name(int(cid))] = counts.get(r.name(int(cid)), 0) + n
+            for cid, (t, o) in batch.get("time", {}).items():
+                total[r.name(int(cid))] = total.get(r.name(int(cid)), 0.0) + t
+                own[r.name(int(cid))] = own.get(r.name(int(cid)), 0.0) + o
+            for cid, n in batch["errors"].items():
+                errors[r.name(int(cid))] = n
+        # Three calls of work. Back-to-back calls can reuse a frame's address between two
+        # samples and look like one, so sampled counts are a lower bound.
+        self.assertIn(counts.get("work"), (1, 2, 3), counts)
+        self.assertEqual(counts.get("<module>"), 1, counts)
+        self.assertGreater(own["spin"], 0.6)
+        self.assertLess(own["spin"], 1.5)
+        self.assertLess(own.get("work", 0.0), 0.1, "time in spin is not work's own")
+        self.assertGreaterEqual(total["work"], own["spin"] - 0.05)
+        # Uncaught exceptions are still reported where they happened.
+        self.assertEqual(errors.get("boom"), 1)
+
+    def test_counts_mode_exact_calls_with_sampled_stacks_and_time(self) -> None:
+        write(
+            self.folder,
+            "app.py",
+            """
+            import time
+            def tiny(i):
+                return i + 1
+            def spin(seconds):
+                end = time.perf_counter() + seconds
+                while time.perf_counter() < end:
+                    pass
+            def work():
+                spin(0.25)
+            def inner():
+                raise KeyError("k")
+            def caught():
+                try:
+                    inner()
+                except KeyError:
+                    pass
+            def boom():
+                raise ValueError("bad input")
+            for i in range(1000):
+                tiny(i)
+            for _ in range(3):
+                work()
+            caught()
+            print("done")
+            boom()
+            """,
+        )
+        for backend in BACKENDS:
+            with self.subTest(backend=backend):
+                r = run(self.folder, ["app.py"], backend, mode="counts")
+                self.assertEqual(r.code, 1, r.stderr)
+                self.assertEqual(r.stdout.strip(), "done")
+                self.assertIn("ValueError: bad input", r.stderr)
+                self.assertNotIn("[tracewave]", r.stderr)
+                hello = next(m for m in r.messages if m["k"] == "hello")
+                self.assertTrue(hello["impl"].startswith("counts"), hello["impl"])
+                counts: Dict[str, int] = {}
+                own: Dict[str, float] = {}
+                errors: Dict[str, int] = {}
+                stacks = []
+                for batch in r.batches:
+                    self.assertEqual(batch["ev"], [])
+                    stacks += [[r.name(c) for c in s] for s in batch["stacks"].values()]
+                    for cid, n in batch["counts"].items():
+                        counts[r.name(int(cid))] = counts.get(r.name(int(cid)), 0) + n
+                    for cid, (_, o) in batch.get("time", {}).items():
+                        own[r.name(int(cid))] = own.get(r.name(int(cid)), 0.0) + o
+                    for cid, n in batch["errors"].items():
+                        errors[r.name(int(cid))] = errors.get(r.name(int(cid)), 0) + n
+                # Exact counts, even for calls far shorter than a sample.
+                self.assertEqual(counts["tiny"], 1000)
+                self.assertEqual(counts["work"], 3)
+                self.assertEqual(counts["spin"], 3)
+                self.assertIn(["<module>", "work", "spin"], stacks)
+                self.assertGreater(own["spin"], 0.5)
+                self.assertLess(own["spin"], 1.3)
+                self.assertEqual(errors.get("boom"), 1, errors)
+                # An exception that leaves a function and is caught by its caller: seen where
+                # every unwound frame is reported (sys.monitoring), like in exact mode.
+                if backend == "monitoring":
+                    self.assertEqual(errors.get("inner"), 1, errors)
+                self.assertIsNone(errors.get("caught"), "it handled the exception itself")
 
     def test_sys_exit_with_a_message(self) -> None:
         write(self.folder, "app.py", "import sys\nsys.exit('bad input')\n")

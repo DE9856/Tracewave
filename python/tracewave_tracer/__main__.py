@@ -4,7 +4,9 @@
     python -m tracewave_tracer -m package.module [args...]
 
 Environment: TRACEWAVE_PORT and TRACEWAVE_TOKEN (where to connect), TRACEWAVE_ROOT (the
-project folder; default: current directory), TRACEWAVE_BACKEND (auto, monitoring or setprofile).
+project folder; default: current directory), TRACEWAVE_BACKEND (auto, monitoring or setprofile)
+and TRACEWAVE_MODE: exact (the default), counts (exact call counts, sampled stacks and time) or
+sample (no hooks on calls at all; calls and times are estimates).
 If anything about tracing fails, the program still runs, untraced, with a warning on stderr.
 """
 
@@ -18,7 +20,7 @@ import tokenize
 import types
 from typing import Any, Callable, List, Optional, Tuple
 
-from . import backend_monitoring, backend_setprofile
+from . import backend_counting, backend_monitoring, backend_sampler, backend_setprofile
 from .client import Client, warn
 from .filters import ProjectFilter
 from .recorder import Recorder
@@ -85,6 +87,18 @@ def _connect() -> Optional[Client]:
 
 
 def _make_backend(recorder: Recorder) -> Any:
+    if os.environ.get("TRACEWAVE_MODE") == "counts":
+        if backend_counting.available():
+            counting = backend_counting.CountingBackend(recorder)
+            counting.start()
+            return counting
+        warn("counts mode needs sys._current_frames (CPython); tracing every call instead")
+    if os.environ.get("TRACEWAVE_MODE") == "sample":
+        if backend_sampler.available():
+            sampler = backend_sampler.SamplerBackend(recorder)
+            sampler.start()
+            return sampler
+        warn("sampling needs sys._current_frames (CPython); tracing every call instead")
     choice = os.environ.get("TRACEWAVE_BACKEND", "auto")
     if choice != "setprofile" and backend_monitoring.available():
         backend = backend_monitoring.MonitoringBackend(recorder)
@@ -98,6 +112,16 @@ def _make_backend(recorder: Recorder) -> Any:
     backend = backend_setprofile.SetprofileBackend(recorder)
     backend.start()
     return backend
+
+
+def _backend_name(backend: Any) -> str:
+    if isinstance(backend, backend_counting.CountingBackend):
+        return backend.name
+    if isinstance(backend, backend_sampler.SamplerBackend):
+        return backend_sampler.NAME
+    if isinstance(backend, backend_monitoring.MonitoringBackend):
+        return backend_monitoring.NAME
+    return backend_setprofile.NAME
 
 
 def _join_threads() -> None:
@@ -149,8 +173,7 @@ def main() -> int:
             recorder = Recorder(ProjectFilter(os.environ.get("TRACEWAVE_ROOT") or os.getcwd()))
             backend = _make_backend(recorder)
             client.on_failure = backend.stop
-            monitoring = isinstance(backend, backend_monitoring.MonitoringBackend)
-            client.hello(backend_monitoring.NAME if monitoring else backend_setprofile.NAME)
+            client.hello(_backend_name(backend))
             client.start(recorder)
         except Exception as error:
             warn(f"could not start tracing ({error!r}); running untraced")
@@ -160,6 +183,12 @@ def main() -> int:
 
     exit_code: Any = 0
     pending_exit: Optional[SystemExit] = None
+    # sys.monitoring sees every frame an exception leaves; setprofile can't tell an exceptional
+    # return from a normal one, so there only the uncaught exception's origin is reported.
+    report_uncaught = backend is not None and not (
+        isinstance(backend, backend_monitoring.MonitoringBackend)
+        or getattr(backend, "sees_unwind", False)
+    )
     try:
         if kind == "module":
             _run_module(target, args)
@@ -172,6 +201,8 @@ def main() -> int:
         _report(error)
         exit_code = 130
     except BaseException as error:
+        if report_uncaught:
+            recorder.uncaught(error.__traceback__, error)
         _report(error)
         exit_code = 1
     finally:
