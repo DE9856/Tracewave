@@ -3,7 +3,7 @@ Created 2026-12-19 · Updated 2026-12-19
 
 ## Steps
 - [x] 0. Scaffold: TS + esbuild + Svelte 5, "Tracewave: Open Map" panel with ready/init handshake, tests, CI; done when build/lint/test pass and F5 shows "connected"
-- [ ] 1. Webview: Cytoscape + fcose, hardcoded graph, click-to-open, demo activity glow/fade
+- [x] 1. Webview: Cytoscape + fcose, hardcoded graph, click-to-open, demo activity glow/fade
 - [ ] 2. Static map from language servers (symbols + call hierarchy), file-level view, per-file cache
 - [ ] 3. Debug mode via DAP tracker (stack → nodes, glow, follow activeStackItem)
 - [ ] 4. Live mode for Python (stdlib tracer, TCP + token, Pseudoterminal launcher)

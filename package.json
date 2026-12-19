@@ -23,15 +23,39 @@
     "debug"
   ],
   "main": "./dist/extension.js",
-  "activationEvents": [],
+  "activationEvents": [
+    "onWebviewPanel:tracewave.map"
+  ],
   "contributes": {
     "commands": [
       {
         "command": "tracewave.openMap",
         "title": "Open Map",
         "category": "Tracewave"
+      },
+      {
+        "command": "tracewave.dev.demoActivity",
+        "title": "Demo Activity (toggle)",
+        "category": "Tracewave (dev)"
+      },
+      {
+        "command": "tracewave.dev.syntheticGraph",
+        "title": "Load Demo or Synthetic Graph",
+        "category": "Tracewave (dev)"
       }
-    ]
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "tracewave.dev.demoActivity",
+          "when": "tracewave.dev"
+        },
+        {
+          "command": "tracewave.dev.syntheticGraph",
+          "when": "tracewave.dev"
+        }
+      ]
+    }
   },
   "scripts": {
     "clean": "node scripts/clean.mjs",
@@ -66,5 +90,9 @@
     "svelte-check": "^4.8.1",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.76.0"
+  },
+  "dependencies": {
+    "cytoscape": "^3.35.1",
+    "cytoscape-fcose": "^2.2.0"
   }
 }

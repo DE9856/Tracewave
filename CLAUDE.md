@@ -8,6 +8,7 @@ VS Code extension that maps a project and lights up running code. Full plan and 
 - npm run lint                ESLint + svelte-check + tsc --noEmit
 - npm run test:unit           mocha unit tests (core/shared), plain Node
 - npm run test:integration    @vscode/test-cli against test/fixtures (Linux CI: xvfb-run)
+- TRACEWAVE_PERF=1 npm run test:integration   also runs the render-rate check (2,100-node graph + demo)
 - npm run test:py             tracer tests (python/ on PYTHONPATH); pick the interpreter with TRACEWAVE_PYTHON
 - npm test                    all of the above
 - npm run package             vsce package → .vsix
@@ -19,6 +20,8 @@ VS Code extension that maps a project and lights up running code. Full plan and 
 - Message types live in src/shared/protocol.ts; change both sides together and bump PROTOCOL_VERSION on breaking changes.
 - Inside the core, paths are POSIX and workspace-relative; convert only at the boundaries (core/paths.ts).
 - Cytoscape owns the graph elements; never put nodes or edges in Svelte reactive state.
+- Activity is drawn on the overlay canvas (src/webview/graph/highlight.ts). Never restyle Cytoscape elements per frame:
+  every element change redraws the whole graph (100+ ms on large graphs).
 - Every Disposable goes into context.subscriptions. No synchronous file I/O in the extension host.
 - Log through log.ts (LogOutputChannel "Tracewave"), never console.log in the extension.
 

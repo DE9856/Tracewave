@@ -6,7 +6,7 @@ export default defineConfig([
   {
     label: 'smoke',
     files: 'out/test/integration/**/*.test.js',
-    workspaceFolder: 'test/fixtures/ts-basic',
+    workspaceFolder: 'test/fixtures/py-basic',
     version: 'stable',
     launchArgs: ['--disable-extensions', '--disable-workspace-trust'],
     mocha: { ui: 'bdd', timeout: 30_000 },

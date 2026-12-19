@@ -1,95 +1,81 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
-import {
-  PROTOCOL_VERSION,
-  isWebviewToExt,
-  type ExtToWebview,
-  type WebviewToExt,
-} from '../shared/protocol';
+import { isWebviewToExt, type ExtToWebview, type WebviewToExt } from '../shared/protocol';
 import { log } from './log';
 
-export type MapStatus = 'closed' | 'loading' | 'connected';
-
-/** The single Tracewave map panel: webview HTML (CSP + nonce) and messaging. */
+/** A webview panel showing the map: HTML with CSP + nonce, typed messaging. No map logic. */
 export class MapPanel {
   static readonly viewType = 'tracewave.map';
-  private static current: MapPanel | undefined;
 
-  /** Shows the panel, creating it beside the active editor if needed. */
-  static show(extensionUri: vscode.Uri): MapPanel {
-    if (MapPanel.current) {
-      MapPanel.current.panel.reveal();
-      return MapPanel.current;
-    }
+  /** Creates a new panel beside the active editor. */
+  static create(extensionUri: vscode.Uri, onMessage: (m: WebviewToExt) => void): MapPanel {
     const panel = vscode.window.createWebviewPanel(
       MapPanel.viewType,
       'Tracewave',
       vscode.ViewColumn.Beside,
-      {
-        enableScripts: true,
-        localResourceRoots: [webviewRoot(extensionUri)],
-      },
+      webviewOptions(extensionUri),
     );
-    MapPanel.current = new MapPanel(panel, extensionUri);
-    return MapPanel.current;
+    return new MapPanel(panel, extensionUri, onMessage);
   }
 
-  static get status(): MapStatus {
-    if (!MapPanel.current) return 'closed';
-    return MapPanel.current.connected ? 'connected' : 'loading';
+  /** Adopts a panel VS Code restored after a reload (WebviewPanelSerializer). */
+  static revive(
+    panel: vscode.WebviewPanel,
+    extensionUri: vscode.Uri,
+    onMessage: (m: WebviewToExt) => void,
+  ): MapPanel {
+    panel.webview.options = webviewOptions(extensionUri);
+    return new MapPanel(panel, extensionUri, onMessage);
   }
 
-  static disposeCurrent(): void {
-    MapPanel.current?.dispose();
-  }
-
-  private connected = false;
   private disposed = false;
   private readonly disposables: vscode.Disposable[] = [];
+  private readonly disposeListeners: (() => void)[] = [];
 
   private constructor(
     private readonly panel: vscode.WebviewPanel,
     extensionUri: vscode.Uri,
+    onMessage: (m: WebviewToExt) => void,
   ) {
     panel.webview.html = renderHtml(panel.webview, extensionUri);
     this.disposables.push(
       panel.onDidDispose(() => this.dispose()),
-      panel.webview.onDidReceiveMessage((message: unknown) => this.onMessage(message)),
+      panel.webview.onDidReceiveMessage((raw: unknown) => {
+        if (isWebviewToExt(raw)) onMessage(raw);
+        else log.warn(`Ignoring malformed webview message: ${JSON.stringify(raw)}`);
+      }),
     );
   }
 
-  post(message: ExtToWebview): Thenable<boolean> {
-    return this.panel.webview.postMessage(message);
+  get viewColumn(): vscode.ViewColumn | undefined {
+    return this.panel.viewColumn;
+  }
+
+  reveal(): void {
+    this.panel.reveal();
+  }
+
+  post(message: ExtToWebview): void {
+    if (!this.disposed) void this.panel.webview.postMessage(message);
+  }
+
+  onDidDispose(listener: () => void): void {
+    this.disposeListeners.push(listener);
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    if (MapPanel.current === this) MapPanel.current = undefined;
     for (const d of this.disposables.splice(0)) d.dispose();
     this.panel.dispose();
+    for (const listener of this.disposeListeners.splice(0)) listener();
   }
+}
 
-  private onMessage(raw: unknown): void {
-    if (!isWebviewToExt(raw)) {
-      log.warn(`Ignoring malformed webview message: ${JSON.stringify(raw)}`);
-      return;
-    }
-    const message: WebviewToExt = raw;
-    switch (message.type) {
-      case 'ready':
-        // Sent on every webview (re)load, e.g. after the panel was hidden and shown again.
-        if (message.protocol !== PROTOCOL_VERSION) {
-          log.warn(`Webview protocol ${message.protocol} != extension ${PROTOCOL_VERSION}`);
-        }
-        this.connected = true;
-        void this.post({ type: 'init', protocol: PROTOCOL_VERSION, settings: {} });
-        break;
-      case 'log':
-        log[message.level](`[webview] ${message.msg}`);
-        break;
-    }
-  }
+function webviewOptions(
+  extensionUri: vscode.Uri,
+): vscode.WebviewOptions & vscode.WebviewPanelOptions {
+  return { enableScripts: true, localResourceRoots: [webviewRoot(extensionUri)] };
 }
 
 function webviewRoot(extensionUri: vscode.Uri): vscode.Uri {

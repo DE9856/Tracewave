@@ -44,7 +44,7 @@ Python tracer ─TCP► LiveServer ───┘        │                      
    - `Throttle` coalesces updates to at most 30 per second.
 5. **Webview**: Svelte 5 for the UI around the graph (toolbar, legend, status, and later the timeline).
    - ★ **Cytoscape owns the graph elements. The graph is never Svelte reactive state** (that would be too large and too slow). Svelte runes hold UI state only.
-   - fcose layout for compound nodes. Glow uses Cytoscape `underlay-*` styles; fading runs in one rAF loop inside `cy.batch()`; stack edges animate with `line-dash-offset`.
+   - fcose layout for compound nodes. ★ **Activity is drawn on an overlay canvas above Cytoscape** (`graph/highlight.ts`), never by restyling elements: a full Cytoscape redraw of ~6,000 elements costs 100+ ms on this machine (measured 2–4 fps), while the overlay only draws the running nodes and stack edges (60 fps on 2,100 nodes in VS Code). Edges are straight so the overlay can trace them from their endpoints. Panning uses `textureOnViewport`.
    - Colours come from `--vscode-*` CSS variables, and the map restyles when the theme changes.
    - CSP: `default-src 'none'; script-src 'nonce-X'; style-src ${cspSource}; img-src ${cspSource} data:; font-src ${cspSource}`. Svelte CSS is emitted to a file, not injected.
    - `WebviewPanelSerializer` restores the panel after a window reload.
@@ -68,12 +68,13 @@ Every message is `{ type, ...payload }`, checked by type guards on receipt.
 | ext→wv | `init` | `{ protocol, settings }` |
 | ext→wv | `graph/reset` | `{ nodes, edges, expanded: NodeId[] }` |
 | ext→wv | `graph/patch` | `{ addNodes?, removeNodes?, addEdges?, removeEdges? }` |
-| ext→wv | `run/state` | `{ mode: 'idle'|'debug'|'live'|'replay', label? }` |
+| ext→wv | `run/state` | `{ mode: 'idle'|'debug'|'live'|'replay'|'demo', label? }` |
 | ext→wv | `activity` | `{ t, stacks: {thread, frames: NodeId[]}[], touched: {node, count}[] }` (≤30/s) |
 | ext→wv | `reveal` | `{ node }` |
 | wv→ext | `ready` | `{ protocol }` |
 | wv→ext | `open` | `{ node }` |
 | wv→ext | `expand` / `collapse` | `{ file }` |
+| wv→ext | `perf` | `{ fps }`: activity frames drawn per second, about once a second while running |
 | wv→ext | `log` | `{ level, msg }` |
 | (phase 5) | `replay/seek`, `replay/play`, `replay/pause` | `{ t? }` |
 
@@ -103,14 +104,16 @@ Each phase ends demoable. One task is roughly one commit.
 **Done when** `npm ci && npm run build` works on Windows (and Linux in CI); F5 opens the Extension Development Host; "Tracewave: Open Map" shows the panel with "connected"; the webview devtools show no CSP errors; `npm test` passes; `npx vsce ls` lists only `dist/`, `python/`, `media/` and the docs.
 
 ### Phase 1: Webview + hardcoded graph
-- [ ] 1.1 `model.ts` and `protocol.ts` with type guards, plus unit tests.
-- [ ] 1.2 `Graph.svelte`: Cytoscape + fcose, compound file nodes, theme-aware styles.
-- [ ] 1.3 The extension sends a hardcoded graph whose nodes point at real files in `test/fixtures/py-basic`.
-- [ ] 1.4 Clicking a function opens the file at its range (revealed in the centre, signature selected); double-clicking a file expands or collapses it.
-- [ ] 1.5 Highlight engine, plus a "Tracewave: Demo Activity" command (dev only) that feeds fake activity at 30 Hz: active glow, ~1.5 s fade, animated stack edges.
-- [ ] 1.6 State restored after a window reload (serializer + `setState`).
+- [x] 1.1 `model.ts` and `protocol.ts` with type guards, plus unit tests.
+- [x] 1.2 `Graph.svelte`: Cytoscape + fcose, compound file nodes, theme-aware styles.
+- [x] 1.3 The extension sends a hardcoded graph whose nodes point at real files in `test/fixtures/py-basic`.
+- [x] 1.4 Clicking a function opens the file at its range (revealed in the centre, signature selected); double-clicking a file expands or collapses it.
+- [x] 1.5 Highlight engine (overlay canvas), plus "Tracewave (dev): Demo Activity" and "Load Demo or Synthetic Graph" commands (dev only) that feeds fake activity at 30 Hz: active glow, ~1.5 s fade, animated stack edges.
+- [x] 1.6 State restored after a window reload (serializer + `setState`: expanded files, positions, viewport).
 
-**Done when** a click opens the right file and line; the demo on a synthetic graph of 2,000 nodes stays at 50 fps or more (devtools performance panel); light and dark themes are both readable; a reload restores the panel.
+**Done when** a click opens the right file and line; the demo on a synthetic graph of 2,000 nodes stays at 50 fps or more (`TRACEWAVE_PERF=1 npm run test:integration`, or the fps readout in the toolbar); light and dark themes are both readable; a reload restores the panel.
+
+Result (2026-12-19): 60 fps on 2,100 nodes / 3,900 edges in VS Code 1.151 on the dev machine; click-to-open covered by an integration test; themes and expand/collapse checked in a browser harness. Reload restore: manual check pending.
 
 ### Phase 2: Static map of the real workspace
 - [ ] 2.1 File discovery: `tracewave.include`/`tracewave.exclude` with defaults (node_modules, .venv, venv, dist, build, __pycache__, .git) on top of `files.exclude`, and a `tracewave.maxFiles` cap (default 2000) with a warning.
@@ -167,7 +170,7 @@ Each phase ends demoable. One task is roughly one commit.
 ## 8. Risks and mitigations
 | Risk | Mitigation |
 |---|---|
-| Huge graph becomes a hairball or slow | File-level view first, expand on demand, external code hidden, folder filter, "only nodes that ran", fcose run once and positions cached |
+| Huge graph becomes a hairball or slow | Activity drawn on an overlay canvas (never restyles the graph); file-level view first, expand on demand, external code hidden, folder filter, "only nodes that ran", fcose run once and positions cached |
 | Call hierarchy slow or incomplete (Pylance indexing, dynamic calls) | Background crawl with cache and progress; retries during warm-up; runtime edges fill the gaps |
 | Event flood in tight loops | Tracer-side caps with exact stacks and counts; 30 Hz throttle in the core; the webview animates state, not individual events |
 | Tracer overhead | DISABLE outside the project; ids interned per code object; batching; benchmark fixture tracked from phase 4; sampling mode as a later option |
