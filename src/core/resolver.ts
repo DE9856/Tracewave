@@ -6,8 +6,17 @@ import type { MapNode, NodeId } from '../shared/model';
 
 interface Span {
   id: NodeId;
+  /** Last part of the qualified name (`total` for `Cart.total`). */
+  short: string;
   start: number;
   end: number;
+}
+
+/** How far below a code object's first line its `def` may be (decorators come first). */
+const DECORATOR_LINES = 20;
+
+function shortName(qualname: string): string {
+  return qualname.slice(qualname.lastIndexOf('.') + 1);
 }
 
 export class Resolver {
@@ -24,7 +33,12 @@ export class Resolver {
       }
       if (!node.range) continue;
       const spans = this.byFile.get(node.file);
-      const span = { id: node.id, start: node.range[0], end: node.range[1] };
+      const span = {
+        id: node.id,
+        short: shortName(node.name),
+        start: node.range[0],
+        end: node.range[1],
+      };
       if (spans) spans.push(span);
       else this.byFile.set(node.file, [span]);
     }
@@ -42,6 +56,30 @@ export class Resolver {
       if (!best || span.end - span.start < best.end - best.start) best = span;
     }
     return best?.id;
+  }
+
+  /**
+   * The node for a runtime code object: its file, first line (0-based; for Python the first
+   * decorator) and qualified name (`Cart.total`, `main.<locals>.helper`, `<module>`, `<lambda>`).
+   * A function with the same short name wins when it contains the line or starts just below it;
+   * anonymous code (`<lambda>`, comprehensions) belongs to the function around it.
+   */
+  resolveCode(file: string, line: number, qualname: string): NodeId | undefined {
+    if (qualname === '<module>') return this.fileNodes.get(file);
+    const short = shortName(qualname);
+    if (!short.startsWith('<')) {
+      let best: Span | undefined;
+      for (const span of this.byFile.get(file) ?? []) {
+        if (span.short !== short) continue;
+        const contains = line >= span.start && line <= span.end;
+        const below = span.start >= line && span.start - line <= DECORATOR_LINES;
+        if (!contains && !below) continue;
+        // Prefer the closest start (innermost or nearest def).
+        if (!best || Math.abs(span.start - line) < Math.abs(best.start - line)) best = span;
+      }
+      if (best) return best.id;
+    }
+    return this.resolve(file, line);
   }
 
   /** The function at `line`, else the file's node, else undefined (file not on the map). */

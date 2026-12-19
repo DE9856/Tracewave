@@ -121,3 +121,52 @@ function constructorOf(
   }
   return undefined;
 }
+
+const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * Validates the built-in Python mapper's output (python/tracewave_tracer/static_map.py) and
+ * returns its records; malformed entries are dropped.
+ */
+export function parseStaticMapOutput(value: unknown): { records: FileRecord[]; errors: string[] } {
+  const records: FileRecord[] = [];
+  const errors: string[] = [];
+  if (!isRecord(value)) return { records, errors: ['not an object'] };
+  for (const e of Array.isArray(value['errors']) ? value['errors'] : []) {
+    if (isRecord(e) && typeof e['path'] === 'string')
+      errors.push(`${e['path']}: ${String(e['error'])}`);
+  }
+  for (const f of Array.isArray(value['files']) ? value['files'] : []) {
+    if (!isRecord(f) || typeof f['path'] !== 'string') continue;
+    const functions: FunctionRecord[] = [];
+    for (const fn of Array.isArray(f['functions']) ? f['functions'] : []) {
+      if (!isRecord(fn) || typeof fn['qualname'] !== 'string') continue;
+      const range = fn['range'];
+      if (!Array.isArray(range) || !isInt(range[0]) || !isInt(range[1])) continue;
+      functions.push({ qualname: fn['qualname'], range: [range[0], range[1]] });
+    }
+    const calls: CallRecord[] = [];
+    for (const c of Array.isArray(f['calls']) ? f['calls'] : []) {
+      if (
+        isRecord(c) &&
+        typeof c['from'] === 'string' &&
+        typeof c['toPath'] === 'string' &&
+        isInt(c['toLine']) &&
+        typeof c['toName'] === 'string' &&
+        isInt(c['count'])
+      ) {
+        calls.push({
+          from: c['from'],
+          toPath: c['toPath'],
+          toLine: c['toLine'],
+          toName: c['toName'],
+          count: c['count'],
+        });
+      }
+    }
+    records.push({ path: f['path'], functions, calls });
+  }
+  return { records, errors };
+}

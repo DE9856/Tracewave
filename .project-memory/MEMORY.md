@@ -6,12 +6,12 @@ Asked about the project's past? If the answer isn't below or in a topic file, se
 Tracewave: VS Code extension ("See your code run"): project call map + live execution glow. TS + esbuild, Svelte 5 + Cytoscape webview, stdlib Python tracer in `python/`. Conventions and commands: `CLAUDE.md`; full plan: `PLAN.md` (repo root).
 
 ## Current work
-- Goal: phase 3 (debug mode) built; user to check with F5.
+- Goal: phase 4 (Python live mode) built; user to check with F5.
 - Plan: `.project-memory/PLAN.md`, step 2 of 5 next
-- Done: phase 0 (e29e11d); phase 1 (6d0a2ef); phase 2 (e5cd13f); phase 3 code + tests (uncommitted): 43 unit, 2 py, 7 integration.
-- In progress: nothing running. Phase 3 uncommitted (user commits).
-- Next: 1. user F5 check: open map, debug py-basic with debugpy (glow follows steps) 2. user commits 3. phase 4 (Python live mode) when the user says go.
-- Blockers / open questions: publisher ID (phase 5).
+- Done: phases 0-3 committed (last cdeefbb); phase 4 + built-in Python ast mapper (uncommitted): 55 unit, 17 py, 9 integration.
+- In progress: nothing running. Phase 4 uncommitted (user commits).
+- Next: 1. user F5 check: map fills via built-in mapper (~25 s), live glow on main.py and py-threads 2. user commits phase 4 3. phase 5 when the user says go.
+- Blockers / open questions: overhead target (6-8x on call loops vs sampling mode); activate on debug start?; publisher ID. (User's Pylance gives no symbols; built-in mapper covers it.)
 - Updated: 2026-12-19, Claude
 
 ## Rules & gotchas

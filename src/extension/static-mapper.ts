@@ -10,11 +10,24 @@ import { excludeGlob, readMapSettings, type MapSettings } from './config';
 import { log } from './log';
 import type { MapCache } from './map-cache';
 
+/** Maps files of one type without a language server (the built-in Python mapper). */
+export interface FallbackMapper {
+  /** File extension it handles, e.g. '.py'. */
+  ext: string;
+  map(paths: readonly string[]): Promise<FileRecord[] | undefined>;
+}
+
 /** Files mapped in parallel. Each needs two language-server requests per function. */
 const CONCURRENCY = 4;
 /** Backoff while a language server is still starting (it answers "no provider" or nothing). */
 const RETRY_MS = [500, 1000, 2000, 4000, 8000, 8000];
 const UPDATE_DEBOUNCE_MS = 500;
+/**
+ * A language server can need minutes to start (Pylance on a busy machine). File types that got
+ * no symbol provider are tried again in the background this often, this many times.
+ */
+const LATE_PROVIDER_RETRY_MS = 10_000;
+const LATE_PROVIDER_RETRIES = 12;
 const FUNCTION_KINDS: ReadonlySet<vscode.SymbolKind> = new Set([
   vscode.SymbolKind.Function,
   vscode.SymbolKind.Method,
@@ -45,6 +58,12 @@ export class StaticMapper implements vscode.Disposable {
   private readonly pending = new Set<string>();
   private readonly unsupported = new Set<string>();
   private readonly withSymbols = new Set<string>();
+  private lateRetryTimer: ReturnType<typeof setTimeout> | undefined;
+  private lateRetries = 0;
+  /** File types already reported as unsupported in the log. */
+  private readonly reported = new Set<string>();
+  /** File types whose first file was opened as a document (starts their language extension). */
+  private readonly opened = new Set<string>();
   /** Per file type: call hierarchy has answered once ('ready'), or never did while we waited. */
   private readonly callHierarchy = new Map<string, 'ready' | 'missing'>();
   private readonly disposables: vscode.Disposable[] = [];
@@ -55,11 +74,14 @@ export class StaticMapper implements vscode.Disposable {
   private queue: Promise<void> = Promise.resolve();
   private resolver = new Resolver([]);
   private disposed = false;
+  /** File types now mapped by their fallback (no language server answered). */
+  private readonly usingFallback = new Set<string>();
 
   constructor(
     private readonly root: vscode.Uri,
     private readonly cache: MapCache,
     private readonly events: MapperEvents,
+    private readonly fallbacks: readonly FallbackMapper[] = [],
   ) {
     this.settings = readMapSettings(root);
     void this.serially(() => this.cache.load());
@@ -71,6 +93,20 @@ export class StaticMapper implements vscode.Disposable {
       watcher.onDidCreate((uri) => this.schedule(uri)),
       watcher.onDidChange((uri) => this.schedule(uri)),
       watcher.onDidDelete((uri) => this.remove(uri)),
+      // A language extension may start after we gave up on its file type (e.g. Pylance starts
+      // only once a Python file is opened): map that type again when one of its files is shown.
+      // Editors, not documents: the mapper's own background opens must not trigger this.
+      vscode.window.onDidChangeVisibleTextEditors((editors) => {
+        for (const editor of editors) {
+          const path = this.relative(editor.document.uri);
+          if (path === undefined) continue;
+          const ext = extensionOf(path);
+          if (this.usingFallback.has(ext) || !this.unsupported.delete(ext)) continue;
+          log.info(`A *${ext} file was opened: mapping those files again.`);
+          void this.mapAll();
+          return;
+        }
+      }),
       vscode.workspace.onDidChangeConfiguration((event) => {
         if (
           event.affectsConfiguration('tracewave') ||
@@ -117,6 +153,7 @@ export class StaticMapper implements vscode.Disposable {
     this.disposed = true;
     this.crawl?.cancel();
     clearTimeout(this.updateTimer);
+    clearTimeout(this.lateRetryTimer);
     for (const d of this.disposables.splice(0)) d.dispose();
   }
 
@@ -130,7 +167,10 @@ export class StaticMapper implements vscode.Disposable {
       this.records.clear();
       this.unsupported.clear();
       this.callHierarchy.clear();
+      this.usingFallback.clear(); // Refresh Map asks the language servers again
+      this.lateRetries = 0;
     }
+    clearTimeout(this.lateRetryTimer);
     this.events.onStatus({ state: 'mapping', done: 0, total: 0 });
 
     const { include, exclude, maxFiles } = this.settings;
@@ -174,6 +214,7 @@ export class StaticMapper implements vscode.Disposable {
     const total = files.length;
     let done = total - todo.length;
     let lastReport = 0;
+    const unmapped: { path: string; stat: vscode.FileStat }[] = [];
     this.events.onStatus({ state: 'mapping', done, total });
     await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Window, title: 'Tracewave' },
@@ -186,6 +227,8 @@ export class StaticMapper implements vscode.Disposable {
             if (mapped && !token.isCancellationRequested) {
               this.records.set(file.path, mapped.record);
               if (mapped.complete) this.cache.set(file.path, file.stat, mapped.record);
+            } else if (!mapped) {
+              unmapped.push({ path: file.path, stat: file.stat });
             }
             done++;
             if (Date.now() - lastReport > 250 || done === total) {
@@ -199,8 +242,11 @@ export class StaticMapper implements vscode.Disposable {
       },
     );
     if (token.isCancellationRequested) return;
+    await this.runFallbacks(unmapped, token);
+    if (token.isCancellationRequested) return;
     this.emit();
     this.events.onStatus({ state: 'idle', done, total });
+    this.scheduleLateRetry();
     log.info(
       `Mapped ${total} files (${total - todo.length} from cache) in ${Date.now() - started} ms`,
     );
@@ -217,7 +263,17 @@ export class StaticMapper implements vscode.Disposable {
     token: vscode.CancellationToken,
   ): Promise<{ record: FileRecord; complete: boolean } | undefined> {
     const ext = extensionOf(path);
-    if (this.unsupported.has(ext)) return undefined;
+    if (this.unsupported.has(ext) || this.usingFallback.has(ext)) return undefined;
+    if (!this.opened.has(ext)) {
+      // Language extensions activate when a document of their language opens; asking for
+      // symbols alone doesn't do it. Opening one file per type is enough (it isn't shown).
+      this.opened.add(ext);
+      try {
+        await vscode.workspace.openTextDocument(uri);
+      } catch (error) {
+        log.debug(`could not open ${path}: ${String(error)}`);
+      }
+    }
 
     let symbols = await documentSymbols(uri);
     // A language server that is still starting answers "no provider" (undefined) or, for some,
@@ -230,9 +286,12 @@ export class StaticMapper implements vscode.Disposable {
     }
     if (token.isCancellationRequested) return undefined;
     if (symbols === undefined) {
-      if (!this.unsupported.has(ext)) {
-        this.unsupported.add(ext);
-        log.info(`No symbol provider for *${ext} files: install a language extension to map them.`);
+      this.unsupported.add(ext);
+      if (!this.reported.has(ext)) {
+        this.reported.add(ext);
+        log.info(
+          `No symbol provider for *${ext} files yet: still trying for 2 minutes; without a language extension for them they stay off the map.`,
+        );
       }
       return undefined;
     }
@@ -307,6 +366,54 @@ export class StaticMapper implements vscode.Disposable {
     }
   }
 
+  /**
+   * Files no language server mapped go to their type's fallback mapper, if there is one. The type
+   * then stays on the fallback (no more waiting on a server) until Refresh Map.
+   */
+  private async runFallbacks(
+    files: readonly { path: string; stat: vscode.FileStat }[],
+    token: vscode.CancellationToken,
+  ): Promise<void> {
+    for (const fallback of this.fallbacks) {
+      const mine = files.filter((f) => extensionOf(f.path) === fallback.ext);
+      const handled = this.unsupported.has(fallback.ext) || this.usingFallback.has(fallback.ext);
+      if (mine.length === 0 || !handled) continue;
+      const started = Date.now();
+      const records = await fallback.map(mine.map((f) => f.path));
+      if (!records || token.isCancellationRequested) continue;
+      if (!this.usingFallback.has(fallback.ext)) {
+        this.usingFallback.add(fallback.ext);
+        log.info(
+          `No language server answered for *${fallback.ext} files: using the built-in mapper (calls matched by name). Refresh Map tries the language server again.`,
+        );
+      }
+      const stats = new Map(mine.map((f) => [f.path, f.stat]));
+      for (const record of records) {
+        const stat = stats.get(record.path);
+        if (!stat) continue;
+        this.records.set(record.path, record);
+        this.cache.set(record.path, stat, record);
+      }
+      log.info(
+        `Built-in mapper: ${records.length} *${fallback.ext} files in ${Date.now() - started} ms`,
+      );
+    }
+  }
+
+  /** Maps file types without a symbol provider again later, in case their server was slow. */
+  private scheduleLateRetry(): void {
+    const waiting = [...this.unsupported].filter((ext) => !this.usingFallback.has(ext));
+    if (waiting.length === 0 || this.lateRetries >= LATE_PROVIDER_RETRIES || this.disposed) {
+      return;
+    }
+    this.lateRetryTimer = setTimeout(() => {
+      this.lateRetries++;
+      log.debug(`retrying file types without symbols: ${waiting.join(', ')}`);
+      for (const ext of waiting) this.unsupported.delete(ext);
+      void this.mapAll();
+    }, LATE_PROVIDER_RETRY_MS);
+  }
+
   // ---- incremental updates ----
 
   private schedule(uri: vscode.Uri): void {
@@ -339,6 +446,7 @@ export class StaticMapper implements vscode.Disposable {
     this.pending.clear();
     return this.serially(async () => {
       const token = new vscode.CancellationTokenSource().token;
+      const unmapped: { path: string; stat: vscode.FileStat }[] = [];
       await runPool(paths, CONCURRENCY, async (path) => {
         const uri = vscode.Uri.joinPath(this.root, ...path.split('/'));
         const stat = await statOrUndefined(uri);
@@ -347,8 +455,11 @@ export class StaticMapper implements vscode.Disposable {
         if (mapped) {
           this.records.set(path, mapped.record);
           if (mapped.complete) this.cache.set(path, stat, mapped.record);
+        } else {
+          unmapped.push({ path, stat });
         }
       });
+      await this.runFallbacks(unmapped, token);
       this.emit();
       log.debug(`Re-mapped ${paths.join(', ')}`);
     });

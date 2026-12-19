@@ -1,5 +1,6 @@
 // Runs the Python tracer tests with python/ on PYTHONPATH, finding an interpreter on any OS.
 // Override the interpreter with the TRACEWAVE_PYTHON environment variable.
+// With --bench, runs the tracer overhead benchmark instead (test/python/bench_tracer.py).
 import { spawnSync } from 'node:child_process';
 import { delimiter } from 'node:path';
 
@@ -15,8 +16,12 @@ const env = {
   PYTHONDONTWRITEBYTECODE: '1',
 };
 
+const args = process.argv.includes('--bench')
+  ? ['test/python/bench_tracer.py']
+  : ['-m', 'unittest', 'discover', '-s', 'test/python', '-v'];
+
 for (const python of candidates) {
-  const result = spawnSync(python, ['-m', 'unittest', 'discover', '-s', 'test/python', '-v'], {
+  const result = spawnSync(python, args, {
     stdio: 'inherit',
     env,
   });

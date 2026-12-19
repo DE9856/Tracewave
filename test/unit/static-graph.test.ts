@@ -3,7 +3,7 @@ import { isIncluded, matchesGlob } from '../../src/core/glob';
 import { diffGraphs, isEmptyPatch } from '../../src/core/graph-diff';
 import { runPool } from '../../src/core/pool';
 import { Resolver } from '../../src/core/resolver';
-import { buildGraph, type FileRecord } from '../../src/core/static-graph';
+import { buildGraph, parseStaticMapOutput, type FileRecord } from '../../src/core/static-graph';
 import type { MapNode } from '../../src/shared/model';
 
 describe('core/glob', () => {
@@ -157,6 +157,37 @@ describe('core/static-graph: stale caller records', () => {
       graph.edges.map((e) => e.id),
       ['a.py::f->b.py::B.run'],
     );
+  });
+});
+
+describe('core/static-graph: parseStaticMapOutput', () => {
+  it('keeps valid records and errors, drops malformed entries', () => {
+    const { records, errors } = parseStaticMapOutput({
+      files: [
+        {
+          path: 'a.py',
+          functions: [
+            { qualname: 'f', range: [0, 2] },
+            { qualname: 'bad', range: ['x', 1] },
+          ],
+          calls: [
+            { from: 'f', toPath: 'b.py', toLine: 3, toName: 'g', count: 2 },
+            { from: 'f', toPath: 'b.py' },
+          ],
+        },
+        { functions: [] },
+      ],
+      errors: [{ path: 'c.py', error: 'SyntaxError: x' }],
+    });
+    assert.deepEqual(records, [
+      {
+        path: 'a.py',
+        functions: [{ qualname: 'f', range: [0, 2] }],
+        calls: [{ from: 'f', toPath: 'b.py', toLine: 3, toName: 'g', count: 2 }],
+      },
+    ]);
+    assert.deepEqual(errors, ['c.py: SyntaxError: x']);
+    assert.deepEqual(parseStaticMapOutput('nope').records, []);
   });
 });
 

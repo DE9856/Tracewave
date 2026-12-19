@@ -10,6 +10,7 @@ VS Code extension that maps a project and lights up running code. Full plan and 
 - npm run test:integration    @vscode/test-cli against test/fixtures (Linux CI: xvfb-run)
 - TRACEWAVE_PERF=1 npm run test:integration   also runs the render-rate check (2,100-node graph + demo)
 - npm run test:py             tracer tests (python/ on PYTHONPATH); pick the interpreter with TRACEWAVE_PYTHON
+- npm run bench:py            tracer overhead on test/fixtures/py-bench (honours TRACEWAVE_PYTHON)
 - npm test                    all of the above
 - npm run package             vsce package → .vsix
 - F5 "Run Extension"          Extension Development Host
@@ -24,6 +25,12 @@ VS Code extension that maps a project and lights up running code. Full plan and 
   every element change redraws the whole graph (100+ ms on large graphs).
 - Every Disposable goes into context.subscriptions. No synchronous file I/O in the extension host.
 - Log through log.ts (LogOutputChannel "Tracewave"), never console.log in the extension.
+
+## Tracer rules (python/tracewave_tracer)
+- Caches keyed by id(code) must keep the code object alive, or a freed id gets reused.
+- Each traced thread writes only its own state; the flusher never swaps a container a thread may be writing.
+- Test both backends locally: this machine has 3.11 (setprofile) and a uv Python 3.12 for sys.monitoring
+  (TRACEWAVE_PYTHON=%APPDATA%\uv\python\cpython-3.12.13-windows-x86_64-none\python.exe).
 
 ## Code style
 - TypeScript strict, ES2022, no `any` (use `unknown` + guards), named exports only, kebab-case file names.

@@ -45,6 +45,18 @@
         "category": "Tracewave"
       },
       {
+        "command": "tracewave.runLive",
+        "title": "Run with Live Map",
+        "category": "Tracewave",
+        "icon": "$(play-circle)"
+      },
+      {
+        "command": "tracewave.stopLive",
+        "title": "Stop Live Run",
+        "category": "Tracewave",
+        "icon": "$(debug-stop)"
+      },
+      {
         "command": "tracewave.dev.demoActivity",
         "title": "Demo Activity (toggle)",
         "category": "Tracewave (dev)"
@@ -64,6 +76,10 @@
         {
           "command": "tracewave.dev.syntheticGraph",
           "when": "tracewave.dev"
+        },
+        {
+          "command": "tracewave.stopLive",
+          "when": "tracewave.liveRunning"
         }
       ],
       "editor/context": [
@@ -77,6 +93,23 @@
           "command": "tracewave.revealInMap",
           "when": "!explorerResourceIsFolder",
           "group": "navigation@90"
+        },
+        {
+          "command": "tracewave.runLive",
+          "when": "resourceLangId == python",
+          "group": "navigation@91"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "tracewave.runLive",
+          "when": "resourceLangId == python && !tracewave.liveRunning",
+          "group": "navigation@50"
+        },
+        {
+          "command": "tracewave.stopLive",
+          "when": "tracewave.liveRunning",
+          "group": "navigation@50"
         }
       ]
     },
@@ -123,6 +156,16 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "While debugging, centre the map on the function where execution is paused (expanding its file if needed)."
+        },
+        "tracewave.pythonPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Python interpreter for **Run with Live Map**. Empty: the interpreter selected in the Python extension, else `py -3` (Windows) or `python3`."
+        },
+        "tracewave.liveLineHighlight": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "During a live run, highlight the line that is running in the editor."
         }
       }
     }
@@ -138,7 +181,8 @@
     "test:integration": "node esbuild.mjs && node esbuild.mjs --tests && vscode-test",
     "test:py": "node scripts/test-py.mjs",
     "test": "npm run test:unit && npm run test:py && npm run test:integration",
-    "package": "vsce package --no-dependencies"
+    "package": "vsce package --no-dependencies",
+    "bench:py": "node scripts/test-py.mjs --bench"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

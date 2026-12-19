@@ -5,10 +5,12 @@ import type { MapStatusMessage, ThreadStack } from './shared/protocol';
 import { readMapSettings } from './extension/config';
 import { DebugTracker } from './extension/debug-tracker';
 import { registerDemoCommands } from './extension/demo-commands';
+import { LiveController, type LiveResult } from './extension/live/live-controller';
 import { initLog, log } from './extension/log';
 import { MapCache } from './extension/map-cache';
 import { MapHost, type MapStatus } from './extension/map-host';
 import { MapPanel } from './extension/map-panel';
+import { PythonMapper } from './extension/python-mapper';
 import { StaticMapper } from './extension/static-mapper';
 
 /** Returned from activate() for the integration tests only. Not a public API. */
@@ -30,6 +32,8 @@ export interface TracewaveTestApi {
   lastRevealed(): NodeId | undefined;
   /** Stacks (node ids, top first) most recently sent by debug mode. */
   debugStacks(): ThreadStack[];
+  /** Runs a Python file live with the given interpreter and resolves when it exits. */
+  runLive(file: vscode.Uri, python: string): Promise<LiveResult | undefined>;
 }
 
 export function activate(context: vscode.ExtensionContext): TracewaveTestApi {
@@ -47,19 +51,28 @@ export function activate(context: vscode.ExtensionContext): TracewaveTestApi {
   context.subscriptions.push({ dispose: () => cache.dispose() });
 
   if (folder) {
-    mapper = new StaticMapper(folder.uri, cache, {
-      onGraph: (graph) => {
-        staticGraph = graph;
-        const functions = graph.nodes.filter((n) => n.kind === 'function').length;
-        // Small projects open fully expanded; large ones at file level, expanded on demand.
-        const expanded =
-          functions <= readMapSettings(folder.uri).expandAllBelow
-            ? graph.nodes.filter((n) => n.kind === 'file').map((n) => n.id)
-            : [];
-        host.applyStatic(graph, expanded);
+    const pythonMapper = new PythonMapper(context.extensionUri, folder);
+    mapper = new StaticMapper(
+      folder.uri,
+      cache,
+      {
+        onGraph: (graph) => {
+          staticGraph = graph;
+          const functions = graph.nodes.filter((n) => n.kind === 'function').length;
+          // Small projects open fully expanded; large ones at file level, expanded on demand.
+          const expanded =
+            functions <= readMapSettings(folder.uri).expandAllBelow
+              ? graph.nodes.filter((n) => n.kind === 'file').map((n) => n.id)
+              : [];
+          host.applyStatic(graph, expanded);
+        },
+        onStatus: (status) => host.setMapStatus(status),
       },
-      onStatus: (status) => host.setMapStatus(status),
-    });
+      [
+        // Python files are mapped with the bundled stdlib mapper when no language server answers.
+        { ext: '.py', map: (paths) => pythonMapper.map(paths) },
+      ],
+    );
     context.subscriptions.push(mapper);
     void mapper.mapAll();
   } else {
@@ -70,6 +83,17 @@ export function activate(context: vscode.ExtensionContext): TracewaveTestApi {
     mapper ? (uri, line) => mapper?.nodeAt(uri, line) : undefined,
   );
   context.subscriptions.push(debugTracker);
+
+  const live = new LiveController(context.extensionUri, host, (uri) =>
+    mapper ? mapper.relative(uri) : undefined,
+  );
+  context.subscriptions.push(
+    live,
+    vscode.commands.registerCommand('tracewave.runLive', (uri?: unknown) =>
+      live.run(uri instanceof vscode.Uri ? uri : undefined),
+    ),
+    vscode.commands.registerCommand('tracewave.stopLive', () => live.stop()),
+  );
 
   const revealInMap = (uri?: vscode.Uri): void => {
     const editor = vscode.window.activeTextEditor;
@@ -128,6 +152,7 @@ export function activate(context: vscode.ExtensionContext): TracewaveTestApi {
     mapState: () => host.mapState,
     lastRevealed: () => host.lastRevealed,
     debugStacks: () => debugTracker.stacks,
+    runLive: (file, python) => live.run(file, { command: python, args: [] }),
   };
 }
 
