@@ -1,0 +1,70 @@
+{
+  "name": "tracewave",
+  "displayName": "Tracewave",
+  "description": "See your code run: a map of your project that lights up the code as it executes.",
+  "version": "0.0.1",
+  "publisher": "tracewave",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Visualization",
+    "Debuggers",
+    "Other"
+  ],
+  "keywords": [
+    "call graph",
+    "code map",
+    "tracing",
+    "execution",
+    "visualization",
+    "debug"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "commands": [
+      {
+        "command": "tracewave.openMap",
+        "title": "Open Map",
+        "category": "Tracewave"
+      }
+    ]
+  },
+  "scripts": {
+    "clean": "node scripts/clean.mjs",
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "vscode:prepublish": "node scripts/clean.mjs && node esbuild.mjs --production",
+    "lint": "eslint . && tsc -p tsconfig.json && svelte-check --tsconfig ./tsconfig.webview.json --fail-on-warnings && prettier --check .",
+    "format": "prettier --write .",
+    "test:unit": "node esbuild.mjs --tests && mocha \"out/test/unit/**/*.test.js\"",
+    "test:integration": "node esbuild.mjs && node esbuild.mjs --tests && vscode-test",
+    "test:py": "node scripts/test-py.mjs",
+    "test": "npm run test:unit && npm run test:py && npm run test:integration",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/mocha": "^10.0.10",
+    "@types/node": "20.x",
+    "@types/vscode": "~1.90.0",
+    "@vscode/test-cli": "^0.0.16",
+    "@vscode/test-electron": "^4.0.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "esbuild-svelte": "^0.9.5",
+    "eslint": "^10.17.0",
+    "eslint-plugin-svelte": "^3.24.1",
+    "globals": "^17.15.0",
+    "mocha": "^12.0.3",
+    "prettier": "^3.10.3",
+    "prettier-plugin-svelte": "^4.2.0",
+    "svelte": "^5.61.1",
+    "svelte-check": "^4.8.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.76.0"
+  }
+}

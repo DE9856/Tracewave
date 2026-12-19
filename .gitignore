@@ -1,0 +1,9 @@
+node_modules/
+dist/
+out/
+.vscode-test/
+*.vsix
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

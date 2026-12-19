@@ -1,0 +1,4 @@
+# Keep LF everywhere (Prettier expects it; core.autocrlf would otherwise convert on Windows).
+* text=auto eol=lf
+*.pdf binary
+*.png binary

@@ -1,0 +1,13 @@
+# Allow-list: ship only the bundles, the Python tracer, media and docs.
+# Note: vsce applies every "!" re-include after all ignores, so keep the "!" patterns precise.
+**
+!dist/extension.js
+!dist/webview/*.js
+!dist/webview/*.css
+!python/**/*.py
+!media/*.png
+!media/*.svg
+!package.json
+!README.md
+!CHANGELOG.md
+!LICENSE

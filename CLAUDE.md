@@ -1,0 +1,50 @@
+# Tracewave: conventions
+VS Code extension that maps a project and lights up running code. Full plan and phase checklist: PLAN.md.
+
+## Commands (development is on Windows 11; keep everything cross-platform, Linux is covered by CI)
+- npm ci                      install
+- npm run build               build both bundles to dist/ (add -- --production to minify)
+- npm run watch               rebuild on change (F5 uses this)
+- npm run lint                ESLint + svelte-check + tsc --noEmit
+- npm run test:unit           mocha unit tests (core/shared), plain Node
+- npm run test:integration    @vscode/test-cli against test/fixtures (Linux CI: xvfb-run)
+- npm run test:py             tracer tests (python/ on PYTHONPATH); pick the interpreter with TRACEWAVE_PYTHON
+- npm test                    all of the above
+- npm run package             vsce package → .vsix
+- F5 "Run Extension"          Extension Development Host
+
+## Architecture rules
+- src/core and src/shared never import `vscode` or touch the DOM (they must stay unit-testable).
+- Only src/extension/** imports `vscode`. Only src/webview/** uses the DOM and Svelte.
+- Message types live in src/shared/protocol.ts; change both sides together and bump PROTOCOL_VERSION on breaking changes.
+- Inside the core, paths are POSIX and workspace-relative; convert only at the boundaries (core/paths.ts).
+- Cytoscape owns the graph elements; never put nodes or edges in Svelte reactive state.
+- Every Disposable goes into context.subscriptions. No synchronous file I/O in the extension host.
+- Log through log.ts (LogOutputChannel "Tracewave"), never console.log in the extension.
+
+## Code style
+- TypeScript strict, ES2022, no `any` (use `unknown` + guards), named exports only, kebab-case file names.
+- Svelte 5 runes ($state, $derived, $effect); components PascalCase.svelte; keep logic in .ts modules.
+- Prettier formats everything; don't argue with it.
+- Python tracer: standard library only, must run on 3.9+ (no match, no runtime `X | Y`; use
+  `from __future__ import annotations`). It must never crash or alter the user's program: catch, warn on stderr, continue.
+
+## Dependencies
+- Runtime (bundled into the webview): cytoscape, cytoscape-fcose. Nothing else without asking the user first.
+
+## Gotchas
+- TypeScript is pinned to ~6.0: typescript-eslint does not support TS 7 yet.
+- Unit and integration tests are bundled by `node esbuild.mjs --tests` into out/test, then run by mocha / vscode-test.
+- .vscodeignore is an allow-list; vsce applies "!" lines after all ignores, so keep them precise.
+- `.gitattributes` forces LF (core.autocrlf is on here; Prettier expects LF).
+- Integration tests download VS Code into .vscode-test/ (gitignored, a few hundred MB).
+
+## Testing
+- New core logic comes with unit tests. Bugs get a regression test first.
+- Fixture projects live in test/fixtures/; integration tests open them as workspaces.
+
+## Git
+- The user runs git init and does everything on GitHub (remotes, pushes, PRs). Claude commits locally only when asked, and never pushes.
+- Conventional Commits: feat(core): …, fix(tracer): …, test(...), docs, chore, refactor. Scopes:
+  core, webview, static, debug, live, tracer, build, docs.
+- One PLAN.md task ≈ one commit; tick the box in PLAN.md in the same commit.

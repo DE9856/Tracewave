@@ -1,0 +1,10 @@
+dist/
+out/
+.vscode-test/
+node_modules/
+test/fixtures/
+.project-memory/
+.claude/
+*.md
+*.pdf
+package-lock.json

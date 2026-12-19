@@ -1,0 +1,10 @@
+{
+  // Type-checks the webview (browser + Svelte). Used by svelte-check.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": []
+  },
+  "include": ["src/webview/**/*.ts", "src/webview/**/*.svelte", "src/shared/**/*.ts"],
+  "exclude": []
+}
