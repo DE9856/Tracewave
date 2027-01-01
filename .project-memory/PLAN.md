@@ -7,7 +7,7 @@ Created 2026-12-19 · Updated 2027-01-01 (steps 6-14 added: user's order 7,1,2,3
 - [x] 2. Static map from language servers (symbols + call hierarchy), file-level view, per-file cache (verified by the user 2026-12-19)
 - [x] 3. Debug mode via DAP tracker (stack → nodes, glow, follow activeStackItem) (verified by the user 2026-12-19)
 - [x] 4. Live mode for Python (stdlib tracer, TCP + token, Pseudoterminal launcher) (committed 713d40d, with the built-in Python mapper)
-- [ ] 5. Polish: heatmap, record/replay timeline, thread colours, publish (vsce + ovsx) (5.1-5.4 done + packaging + HUD redesign with error info 2026-12-19; user: F5 check, commit, GIF, publisher ID, repo URL, publish)
+- [ ] 5. Polish: heatmap, record/replay timeline, thread colours, publish (vsce + ovsx) (5.1-5.4 done + packaging + HUD redesign with error info 2026-12-19; repo URL set and CI green 2027-01-01; GIF done; left: publisher ID (user), publish (user))
 - [x] 6. Live mode for JavaScript/TypeScript (Node): preload + worker using the inspector (sampling stacks, precise-coverage call counts), same NDJSON protocol; done when a .js/.ts file runs with the map lit and tests pass (done 2026-12-19: 96 unit, integration green, ~5x on call-heavy code)
 - [x] 7. Exception names: tracer sends type/message; badge "! ValueError", message in tooltip
 - [x] 8. "stuck at file:line" in the stuck/looping hints, click opens the line

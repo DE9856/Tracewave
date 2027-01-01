@@ -4,6 +4,8 @@
 calls whom) and a train rides it as the code executes: from caller to function and back, lighting
 the line behind it. The running line is highlighted in the editor.
 
+![A train rides the map from function to function as a small Python program runs](media/demo.gif)
+
 - **Debug mode** works with any language VS Code can debug: pause at a breakpoint and the paused
   call stack lights up on the map.
 - **Live mode** runs a Python, JavaScript or TypeScript program and animates the map while it
