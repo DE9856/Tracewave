@@ -20,7 +20,7 @@ Ask: one commit per PLAN step, or one big commit. Conventional Commits, attribut
 session's instructions. Then the user pushes; CI is the first Linux run (never tested on Linux).
 
 ## 3. Before publishing (user)
-Publisher ID (the repository URL is set, `--allow-missing-repository` dropped;
+Publisher ID is `DE9856` (the repository URL is set, `--allow-missing-repository` dropped;
 README images are allowed once pushed); demo GIF done (`media/demo.gif`, push it first); `vsce publish` /
 `ovsx publish` with the user's accounts. Open decision: activate on debug start? (now debug
 highlighting needs the map opened first).

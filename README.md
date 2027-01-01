@@ -56,6 +56,10 @@ with its calls and time. In live mode, exceptions are counted for every function
 threw, caught or not (Node). The map follows light, dark and high-contrast themes, and the train
 doesn't travel when the system asks for reduced motion.
 
+When a run fails, the map shows where:
+
+![A run fails with a KeyError: the function turns red, and the sentence names the error with a button to its code](media/error.gif)
+
 ### More
 
 - **Find a function** (Ctrl+F in the map): type part of a function's name (or its file, or a few
