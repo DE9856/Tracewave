@@ -24,6 +24,24 @@ const win = process.platform === 'win32';
 const url = (path: string): string => `file:///${path.replace(/\\/g, '/').replace(/^\//, '')}`;
 
 describe('node-tracer/model', () => {
+  it('time lost while the profiler restarts is shared among the samples', () => {
+    const file = url(win ? 'C:/w/a.js' : '/w/a.js');
+    const callFrame = { functionName: 'spin', url: file, lineNumber: 1, columnNumber: 0 };
+    const profile: CpuProfile = {
+      nodes: [{ id: 1, callFrame }],
+      samples: [1, 1, 1, 1],
+      timeDeltas: [500, 20_000, 20_000, 20_000],
+      startTime: 1_000_000,
+      endTime: 1_080_000,
+    };
+    const filter = new ProjectFilter(win ? 'C:\\w' : '/w');
+    const own = (previousEnd?: number): number =>
+      [...profileTimes(profile, filter, new CodeTable(), previousEnd).values()][0]?.own ?? 0;
+    assert.ok(Math.abs(own() - 0.08) < 1e-9, 'the first profile has nothing before it');
+    assert.ok(Math.abs(own(980_000) - 0.1) < 1e-9, '20 ms gap included');
+    assert.ok(Math.abs(own(0) - 0.16) < 1e-9, 'a long gap is not invented as running time');
+  });
+
   it('lines from offsets', () => {
     const starts = lineStarts('ab\ncd\n\nef');
     assert.deepEqual(starts, [0, 3, 6, 7]);
@@ -435,11 +453,12 @@ describe('node-tracer (end to end)', function () {
     const hello = r.messages.find((m) => m['k'] === 'hello');
     assert.equal(hello?.['impl'], 'node sampling');
     const s = summary(r.messages);
-    // Each function is called once from the module: seen about once, not once per sample. V8
-    // sometimes drops frames from samples for longer under load, so allow a small overcount.
+    // Each function is called once from the module. Counts are estimates: V8 can drop frames for
+    // longer than RETURN_SAMPLES on a slow machine (4 seen on Linux CI), which looks like another
+    // call. What must never happen is a call per sample (about 400 for work, 700 for spin).
     for (const name of ['spin@13', 'work@6']) {
       const n = s.counts[name] ?? 0;
-      assert.ok(n >= 1 && n <= 3, `${name}: ${JSON.stringify(s.counts)}`);
+      assert.ok(n >= 1 && n <= 10, `${name}: ${JSON.stringify(s.counts)}`);
     }
     assert.ok(s.stacks.has('<module>@1 > spin@13'), [...s.stacks].join(' | '));
     let spinOwn = 0;

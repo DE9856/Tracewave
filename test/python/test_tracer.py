@@ -488,10 +488,13 @@ class TracerTest(unittest.TestCase):
             "app.py",
             """
             import threading
+            both = threading.Barrier(2)  # a finished thread's ident can be reused (Linux does)
             def work(n):
                 return sum(range(n))
             def worker():
+                both.wait(10)
                 work(10)
+                both.wait(10)
             threads = [threading.Thread(target=worker, name=f"w{i}") for i in range(2)]
             for t in threads:
                 t.start()
@@ -507,6 +510,26 @@ class TracerTest(unittest.TestCase):
                 self.assertEqual(len(idents), 2)
                 self.assertIn(["worker", "work"], seen)
                 self.assertTrue(all(not s for s in final.values()), final)
+
+    def test_a_reused_thread_ident_gets_the_new_name(self) -> None:
+        write(
+            self.folder,
+            "app.py",
+            """
+            import threading, time
+            def work():
+                time.sleep(0.4)
+            for name in ("first", "second"):
+                t = threading.Thread(target=work, name=name)
+                t.start()
+                t.join()
+            """,
+        )
+        for backend in BACKENDS:
+            with self.subTest(backend=backend):
+                r = run(self.folder, ["app.py"], backend)
+                names = [m["name"] for m in r.messages if m["k"] == "thread"]
+                self.assertEqual([n for n in names if n != "MainThread"], ["first", "second"])
 
     def test_only_project_files_are_traced(self) -> None:
         os.makedirs(os.path.join(self.folder, ".venv", "lib"))

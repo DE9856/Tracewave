@@ -122,10 +122,13 @@ class Client:
             stacks = {} if final else recorder.stacks()
             lines = {} if final else self._sample_lines(recorder, stacks)
             messages: List[Dict[str, Any]] = list(codes)
+            names = {t.ident: t.name for t in threading.enumerate()} if stacks else {}
             for ident in stacks:
-                if ident not in self._threads:
-                    self._threads[ident] = _thread_name(ident)
-                    messages.append({"k": "thread", "id": ident, "name": self._threads[ident]})
+                # The system can give a finished thread's ident to a new one: announce the new name.
+                name = names.get(ident) or self._threads.get(ident) or f"Thread-{ident}"
+                if self._threads.get(ident) != name:
+                    self._threads[ident] = name
+                    messages.append({"k": "thread", "id": ident, "name": name})
             state = (stacks, lines)
             if events or counts or errors or times or dropped or state != self._last_state or final:
                 self._last_state = state
@@ -194,10 +197,3 @@ class Client:
                 callback()
             except Exception:
                 pass
-
-
-def _thread_name(ident: int) -> str:
-    for thread in threading.enumerate():
-        if thread.ident == ident:
-            return thread.name
-    return f"Thread-{ident}"

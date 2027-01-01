@@ -37,7 +37,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # Not ubuntu-latest: setup-python has no Python 3.9 for Ubuntu 26.04.
+        os: [ubuntu-24.04, windows-latest]
         python: ['3.9', '3.11', '3.13']
     runs-on: ${{ matrix.os }}
     steps:

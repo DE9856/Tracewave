@@ -8,10 +8,10 @@ Tracewave: VS Code extension ("See your code run"): project call map + live exec
 ## Current work
 - Goal: publish 0.1.0 with the transit-map redesign.
 - Plan: `.project-memory/PLAN.md`, step 5 (publishing); step 14 checklist partly done.
-- Done: steps 0-13 committed (0948df9). Steps 15-18 (redesign) done 2027-01-01, staged; the user commits and pushes it themselves (check `git log`). Colours: Arcade (user's pick).
+- Done: steps 0-18; redesign pushed (0a017fa). Linux CI + Node timing fixes made 2027-01-01, NOT committed (user commits and pushes).
 - In progress: nothing.
-- Next: 1. user commits and pushes the staged redesign (first CI run on Linux) 2. remaining checks in `.project-memory/handoff.md` 3. publishing (step 5)
-- Blockers / open questions: publisher ID; GitHub repository URL; activate on debug start?
+- Next: 1. user pushes the CI fixes, check CI 2. user creates a publisher; put its ID in package.json, `npm run package`, user uploads the .vsix 3. demo GIF, remaining checks in `handoff.md`
+- Blockers / open questions: publisher ID (package.json has the placeholder `tracewave`); activate on debug start?
 - Updated: 2027-01-01, Claude
 
 ## Rules & gotchas

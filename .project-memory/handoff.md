@@ -20,8 +20,8 @@ Ask: one commit per PLAN step, or one big commit. Conventional Commits, attribut
 session's instructions. Then the user pushes; CI is the first Linux run (never tested on Linux).
 
 ## 3. Before publishing (user)
-Publisher ID; `repository` URL in package.json (then drop `--allow-missing-repository` from
-`npm run package` and README images become allowed); demo GIF for README; `vsce publish` /
+Publisher ID (the repository URL is set, `--allow-missing-repository` dropped;
+README images are allowed once pushed); demo GIF for README; `vsce publish` /
 `ovsx publish` with the user's accounts. Open decision: activate on debug start? (now debug
 highlighting needs the map opened first).
 

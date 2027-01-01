@@ -54,6 +54,8 @@ let failed = false;
 let lastState = '';
 /** Sampling: the last sample's path (call-frame keys, bottom first), to tell new calls. */
 let previousPath: string[] = [];
+/** When the last profile ended (V8's clock), to count the time the profiler needs to restart. */
+let previousEnd: number | undefined;
 let busy: Promise<void> = Promise.resolve();
 // The worker's own event loop must stay alive while it waits on inspector replies.
 const keepAlive = setInterval(() => undefined, 1 << 30);
@@ -194,7 +196,8 @@ async function cycle(final: boolean, exitCode = 0): Promise<void> {
     const { result } = await post<{ result: ScriptCoverage[] }>('Profiler.takePreciseCoverage');
     counts = coverageCounts(result, filter, codes, sourceLines);
   }
-  const times = profileTimes(profile, filter, codes);
+  const times = profileTimes(profile, filter, codes, previousEnd);
+  previousEnd = profile.endTime;
   const fresh = codes.takeNew().map((c) => ({ k: 'code', ...c }));
   const state = JSON.stringify(sampled);
   const messages: object[] = fresh;

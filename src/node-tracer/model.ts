@@ -25,7 +25,13 @@ export interface CpuProfile {
   samples?: number[];
   /** Microseconds between consecutive samples (the first is from the profile's start). */
   timeDeltas?: number[];
+  /** Microseconds on V8's monotonic clock. */
+  startTime?: number;
+  endTime?: number;
 }
+
+/** Most the samples are stretched to cover the time between two profiles. */
+const MAX_STRETCH = 2;
 
 /** The parts of precise coverage used here (Profiler.takePreciseCoverage). */
 export interface ScriptCoverage {
@@ -188,11 +194,15 @@ export function lastStack(profile: CpuProfile, filter: ProjectFilter, codes: Cod
  * of the innermost project function on its stack (including time in library code it called)
  * and as total time of every project function on the stack (once, even when recursive).
  * Samples with no project code (idle, GC, Node internals) count for nothing.
+ * Restarting the profiler leaves a gap without samples (10-20 ms, several times a second):
+ * with `previousEnd`, the end of the profile before this one, the samples stand for the time
+ * since then, or every function would look faster than it is.
  */
 export function profileTimes(
   profile: CpuProfile,
   filter: ProjectFilter,
   codes: CodeTable,
+  previousEnd?: number,
 ): Map<number, { total: number; own: number }> {
   const samples = profile.samples ?? [];
   const deltas = profile.timeDeltas ?? [];
@@ -226,10 +236,14 @@ export function profileTimes(
   // A sample lasts until the next one; the last one, as long as the average interval.
   const known = deltas.slice(1);
   const average = known.length > 0 ? known.reduce((s, d) => s + d, 0) / known.length : 0;
+  const sampled = average * samples.length;
+  const covered =
+    previousEnd !== undefined && profile.endTime !== undefined ? profile.endTime - previousEnd : 0;
+  const stretch = sampled > 0 ? Math.min(MAX_STRETCH, Math.max(1, covered / sampled)) : 1;
   for (let i = 0; i < samples.length; i++) {
     const list = framesOf(samples[i] as number);
     if (list.length === 0) continue;
-    const seconds = Math.max(0, deltas[i + 1] ?? average) / 1e6;
+    const seconds = (Math.max(0, deltas[i + 1] ?? average) * stretch) / 1e6;
     list.forEach((cid, depth) => {
       const entry = times.get(cid) ?? { total: 0, own: 0 };
       entry.total += seconds;

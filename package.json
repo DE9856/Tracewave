@@ -5,9 +5,13 @@
   "version": "0.1.0",
   "publisher": "tracewave",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/DE9856/Tracewave.git"
+  },
   "icon": "media/icon.png",
   "galleryBanner": {
-    "color": "#1c1e24",
+    "color": "#120b24",
     "theme": "dark"
   },
   "private": true,
@@ -304,7 +308,7 @@
     "test:integration": "node esbuild.mjs && node esbuild.mjs --tests && vscode-test",
     "test:py": "node scripts/test-py.mjs",
     "test": "npm run test:unit && npm run test:py && npm run test:integration",
-    "package": "vsce package --no-dependencies --allow-missing-repository",
+    "package": "vsce package --no-dependencies",
     "bench:py": "node scripts/test-py.mjs --bench",
     "make-icon": "node scripts/make-icon.mjs"
   },

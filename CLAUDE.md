@@ -62,8 +62,7 @@ VS Code extension that maps a project and lights up running code. Full plan and 
 
 ## Gotchas
 - TypeScript is pinned to ~6.0: typescript-eslint does not support TS 7 yet.
-- vsce rejects relative links and images in README.md (even inside HTML comments) until package.json has a
-  `repository`; `npm run package` passes --allow-missing-repository until then.
+- vsce rewrites relative links and images in README.md to the public GitHub repository's main branch, so they must be pushed.
 - Run state drives recording: MapHost starts a recording on idle → live/debug/demo and keeps it on → idle.
   Replay mode is never recorded.
 - Unit and integration tests are bundled by `node esbuild.mjs --tests` into out/test (cleared first), then run by mocha / vscode-test.
