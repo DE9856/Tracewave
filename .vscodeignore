@@ -5,7 +5,7 @@
 !dist/node-tracer/*.cjs
 !dist/webview/*.js
 !dist/webview/*.css
-!dist/webview/*.ttf
+!dist/webview/*.woff2
 !media/fonts/*-OFL.txt
 !python/**/*.py
 !media/*.png

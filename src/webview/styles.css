@@ -1,49 +1,51 @@
-/* Global webview styles. The map is a black console; chrome follows the same palette. */
+/* Global webview styles. The map and the page share one ground; see graph/theme.ts. */
 @font-face {
-  font-family: 'Chakra Petch';
-  font-weight: 600;
+  font-family: 'Archivo';
+  font-weight: 400 800;
   font-style: normal;
   font-display: swap;
-  src: url('../../media/fonts/ChakraPetch-SemiBold.ttf') format('truetype');
-}
-
-@font-face {
-  font-family: 'Martian Mono';
-  font-weight: 100 800;
-  font-stretch: 75% 112.5%;
-  font-style: normal;
-  font-display: swap;
-  src: url('../../media/fonts/MartianMono.ttf') format('truetype');
+  src: url('../../media/fonts/Archivo.woff2') format('woff2');
 }
 
 :root {
-  --tw-bg: #08090b;
-  --tw-bar: #0b0c0f;
-  --tw-line: #23272e;
-  --tw-border: #3d434d;
-  --tw-text: #eceff3;
-  --tw-dim: #6f7682;
-  --tw-path: #3be38b;
-  --tw-error: #ff4d5e;
-  --tw-amber: #f5b942;
-  --tw-warn: #ffd23f;
-  --tw-head: 'Chakra Petch', 'Segoe UI', sans-serif;
-  --tw-mono: 'Martian Mono', 'Cascadia Mono', Consolas, monospace;
+  --tw-bg: #120b24;
+  --tw-panel: #241a40;
+  --tw-hover: #352759;
+  --tw-edge: #4b3b74;
+  --tw-text: #ffffff;
+  --tw-dim: #a99fc4;
+  --tw-good: #3ef0b0;
+  --tw-error: #ff8a80;
+  --tw-warn: #ffe14d;
+  --tw-focus: var(--vscode-focusBorder, #2b8cff);
+  --tw-font: 'Archivo', 'Segoe UI', system-ui, sans-serif;
 }
 
-/* High-contrast themes: the theme's own colours, no glow. */
+body.vscode-light {
+  --tw-bg: #fbf9ff;
+  --tw-panel: #f0ebfa;
+  --tw-hover: #e2d9f3;
+  --tw-edge: #c9bde0;
+  --tw-text: #1a1030;
+  --tw-dim: #645a7d;
+  --tw-good: #007a59;
+  --tw-error: #c4281c;
+  --tw-warn: #8a5a00;
+}
+
+/* High-contrast themes: the theme's own colours. */
 body.vscode-high-contrast,
 body.vscode-high-contrast-light {
   --tw-bg: var(--vscode-editor-background);
-  --tw-bar: var(--vscode-editor-background);
-  --tw-line: var(--vscode-contrastBorder);
-  --tw-border: var(--vscode-contrastBorder);
+  --tw-panel: var(--vscode-editor-background);
+  --tw-hover: var(--vscode-editor-background);
+  --tw-edge: var(--vscode-contrastBorder);
   --tw-text: var(--vscode-foreground);
   --tw-dim: var(--vscode-foreground);
-  --tw-path: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+  --tw-good: var(--vscode-foreground);
   --tw-error: var(--vscode-errorForeground);
-  --tw-amber: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
   --tw-warn: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+  --tw-focus: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
 }
 
 html,
@@ -56,17 +58,18 @@ body {
 body {
   color: var(--tw-text);
   background: var(--tw-bg);
-  font-family: var(--vscode-font-family);
-  font-size: var(--vscode-font-size);
+  font-family: var(--tw-font);
+  font-size: 14px;
+  line-height: 20px;
 }
 
 #app {
   height: 100%;
 }
 
-/* Module panels are drawn below Cytoscape, activity above it. */
-.module-underlay,
-.activity-overlay {
+/* The map is drawn below Cytoscape, the train above it. */
+.map-track,
+.map-train {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -74,6 +77,108 @@ body {
   pointer-events: none;
 }
 
-.activity-overlay {
+.map-train {
   z-index: 2;
+}
+
+/* Lists over the map: search, slowest functions, comparison. */
+.tw-list {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  width: min(360px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  border: 1px solid var(--tw-edge);
+  border-radius: 6px;
+  background: var(--tw-panel);
+  color: var(--tw-dim);
+}
+
+.tw-list header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 8px 6px 14px;
+}
+
+.tw-list h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--tw-text);
+}
+
+.tw-list header button {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--tw-dim);
+  font: inherit;
+  cursor: pointer;
+}
+
+.tw-list header button:hover {
+  background: var(--tw-hover);
+  color: var(--tw-text);
+}
+
+.tw-list p {
+  margin: 0;
+  padding: 0 14px 10px;
+}
+
+.tw-list ol {
+  margin: 0;
+  padding: 0 6px 6px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.tw-list li button {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--tw-dim);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tw-list li button:hover {
+  background: var(--tw-hover);
+}
+
+.tw-list button:focus-visible {
+  outline: 2px solid var(--tw-focus);
+  outline-offset: -1px;
+}
+
+.tw-list .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tw-text);
+}
+
+.tw-list .file {
+  flex: 1;
+  min-width: 40px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

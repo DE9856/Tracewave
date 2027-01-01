@@ -79,7 +79,7 @@ const appBuilds = [
     target: 'es2022',
     mainFields: ['svelte', 'browser', 'module', 'main'],
     // Bundled fonts (media/fonts) are copied next to main.css, which refers to them.
-    loader: { '.ttf': 'file' },
+    loader: { '.woff2': 'file' },
     assetNames: '[name]',
     conditions: ['svelte', 'browser', production ? 'production' : 'development'],
     plugins: [

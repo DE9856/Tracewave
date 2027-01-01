@@ -9,74 +9,53 @@
     type ReplayStateMessage,
     type RunMode,
   } from '../shared/protocol';
+  import { sentence, type Sentence } from '../shared/sentence';
+  import type { SearchHit } from '../shared/search';
+  import Compare from './components/Compare.svelte';
   import Graph from './components/Graph.svelte';
-  import Legend from './components/Legend.svelte';
   import Search from './components/Search.svelte';
   import Slowest from './components/Slowest.svelte';
-  import Compare from './components/Compare.svelte';
+  import StatusBar, { type Action, type MenuItem } from './components/StatusBar.svelte';
   import Timeline from './components/Timeline.svelte';
-  import Toolbar from './components/Toolbar.svelte';
-  import Tooltip from './components/Tooltip.svelte';
   import type {
     ControllerEvents,
-    HoverInfo,
+    FailureInfo,
+    FocusInfo,
     MapController,
     MapStats,
+    StepInfo,
     StuckInfo,
-    ThreadInfo,
     TimedNode,
     ViewOptions,
   } from './graph/controller';
   import { post } from './vscode-api';
-  import type { SearchHit } from '../shared/search';
-
-  type Status = 'connecting' | 'connected' | 'mismatch';
-
-  let searching = $state(false);
-  let slowOpen = $state(false);
-  let comparison = $state<CompareMessage | undefined>(undefined);
-  let slowItems = $state<TimedNode[]>([]);
-
-  function refreshSlowest(): void {
-    slowItems = controller?.slowest(8) ?? [];
-  }
-
-  /** Reveals a search result; if a filter hides it, the filters are cleared first. */
-  function pickHit(hit: SearchHit): void {
-    searching = false;
-    if (controller?.reveal(hit.node.id, true)) return;
-    setView({ folder: undefined, ranOnly: false });
-    controller?.reveal(hit.node.id, true);
-  }
 
   // UI state only. The graph lives in Cytoscape, owned by MapController.
-  let status = $state<Status>('connecting');
+  let status = $state<'connecting' | 'connected' | 'mismatch'>('connecting');
   let extensionProtocol = $state<number | undefined>(undefined);
   let mode = $state<RunMode>('idle');
-  let runLabel = $state('');
-  let stats = $state<MapStats>({ files: 0, functions: 0, edges: 0, shown: 0 });
-  let busy = $state(false);
+  /** The run was sampled, so its counts are estimates. */
+  let estimated = $state(false);
+  let stats = $state<MapStats>({
+    files: 0,
+    functions: 0,
+    shown: 0,
+    open: undefined,
+    level: 'functions',
+  });
   let hasGraph = $state(false);
-  let fps = $state<number | undefined>(undefined);
   let mapStatus = $state<Omit<MapStatusMessage, 'type'>>({ state: 'idle' });
-  let view = $state<ViewOptions>({ heat: false, ranOnly: false, folder: undefined, legend: true });
+  let view = $state<ViewOptions>({ ranOnly: false, folder: undefined });
   let folders = $state<string[]>([]);
-  let threads = $state<ThreadInfo[]>([]);
-  let heatMax = $state(0);
-  let errors = $state(0);
+  let step = $state<StepInfo | undefined>(undefined);
+  let focus = $state<FocusInfo | undefined>(undefined);
+  let failure = $state<FailureInfo | undefined>(undefined);
   let stuck = $state<StuckInfo[]>([]);
   let stuckSeconds = $state(3);
   let loopSeconds = $state(10);
-  let hover = $state<HoverInfo | undefined>(undefined);
-  let stageWidth = $state(0);
-  let stageHeight = $state(0);
-  /** Calls per second: the current value and the last 30 seconds. */
-  let rate = $state(0);
-  let history = $state<number[]>([]);
-  let callsThisSecond = 0;
-  /** True for the first graph only: the map powers on once. */
-  let booted = $state(false);
-  let minimapCanvas = $state<HTMLCanvasElement | undefined>(undefined);
+  let panel = $state<'search' | 'slowest' | 'folders' | undefined>(undefined);
+  let comparison = $state<CompareMessage | undefined>(undefined);
+  let slowItems = $state<TimedNode[]>([]);
   let replay = $state<Omit<ReplayStateMessage, 'type'>>({
     active: false,
     available: false,
@@ -93,16 +72,10 @@
     onOpen: (node) => post({ type: 'open', node }),
     onToggle: (file, expanded) => post({ type: expanded ? 'expand' : 'collapse', file }),
     onStats: (s) => (stats = s),
-    onBusy: (b) => (busy = b),
     onFolders: (f) => (folders = f),
-    onThreads: (t) => (threads = t),
-    onHeatMax: (max) => {
-      if (max !== heatMax) heatMax = max;
-    },
-    onErrors: (total) => {
-      if (total !== errors) errors = total;
-    },
-    onHover: (info) => (hover = info),
+    onStep: (s) => (step = s),
+    onFocus: (info) => (focus = info),
+    onFailure: (info) => (failure = info),
     onStuck: (s) => (stuck = s),
   };
 
@@ -112,47 +85,127 @@
     controller?.watchStalls(running ? stuckSeconds : 0, running ? loopSeconds : 0);
   });
 
-  // The minimap follows the controller and its canvas, whichever exists last.
-  $effect(() => {
-    if (!minimapCanvas || !controller) return;
-    return controller.attachMinimap(minimapCanvas);
-  });
-
   function setView(change: Partial<ViewOptions>): void {
     controller?.setView(change);
     view = controller?.view ?? { ...view, ...change };
   }
 
-  const showLegend = $derived(mode !== 'idle' || view.heat || threads.length > 1);
+  function refreshSlowest(): void {
+    slowItems = controller?.slowest(10) ?? [];
+  }
 
-  const connection = $derived(
-    status === 'connected'
-      ? `Connected to the extension (protocol ${extensionProtocol})`
-      : status === 'mismatch'
-        ? `protocol mismatch: extension ${extensionProtocol}, webview ${PROTOCOL_VERSION}`
-        : 'connecting…',
-  );
+  /** Shows a function on the map; if a filter hides it, the filters are cleared first. */
+  function show(id: string): void {
+    if (controller?.reveal(id, true)) return;
+    setView({ folder: undefined, ranOnly: false });
+    controller?.reveal(id, true);
+  }
+
+  function pickHit(hit: SearchHit): void {
+    panel = undefined;
+    show(hit.node.id);
+  }
+
+  function openAt(node: string, line: number | undefined): void {
+    post(line === undefined ? { type: 'open', node } : { type: 'open', node, line });
+  }
 
   const mapping = $derived(
     mapStatus.state !== 'mapping'
       ? ''
       : mapStatus.total
-        ? `Mapping ${mapStatus.done ?? 0}/${mapStatus.total} files…`
-        : 'Finding files…',
+        ? `${mapStatus.done ?? 0} of ${mapStatus.total} files`
+        : 'the files of this folder',
   );
 
-  const emptyText = $derived(
-    mapping ||
-      (mapStatus.state === 'no-folder'
-        ? 'Open a folder to map it.'
-        : 'No functions found. Check "tracewave.include", or install a language extension for these files.'),
+  const notice = $derived(
+    status === 'mismatch'
+      ? `The map and the extension don't match (protocol ${PROTOCOL_VERSION} and ${extensionProtocol}). Reload the window.`
+      : status === 'connecting'
+        ? 'Connecting to the extension…'
+        : !hasGraph
+          ? mapping
+            ? `Mapping ${mapping}…`
+            : mapStatus.state === 'no-folder'
+              ? 'Open a folder to map it.'
+              : 'No functions found. Check the tracewave.include setting, or install a language extension for these files.'
+          : stats.shown === 0
+            ? view.ranOnly
+              ? 'Nothing has run yet. Run a file, or turn off “Only what ran” in More.'
+              : 'Nothing to show in this folder. Choose another one in More.'
+            : '',
   );
 
-  const filteredText = $derived(
-    view.ranOnly && heatMax === 0 && mode === 'idle'
-      ? 'Nothing has run yet. Run something, or turn off "Only what ran".'
-      : 'Nothing to show with these filters.',
-  );
+  const stall = $derived(stuck[0]);
+
+  const said = $derived.by((): Sentence => {
+    if (mapping && mode === 'idle' && !focus) {
+      return { lead: 'Mapping', rest: mapping, tone: 'plain' };
+    }
+    return sentence({
+      mode,
+      paused: mode === 'replay' && !replay.playing,
+      estimated,
+      files: stats.files,
+      functions: stats.functions,
+      focus,
+      step,
+      failure: mode === 'replay' ? undefined : failure,
+      stuck: stall && { ...stall, seconds: stall.ms / 1000 },
+    });
+  });
+
+  // Buttons only for what stays: a clicked file, stuck code or the run's failure. Ones for
+  // whatever the pointer happens to be on would vanish on the way to them.
+  const actions = $derived.by((): Action[] => {
+    if (focus?.picked) {
+      const { id, kind } = focus;
+      const open = { label: 'Open file', run: () => post({ type: 'open', node: id }) };
+      return kind === 'file'
+        ? [{ label: 'Show its functions', run: () => controller?.openFile(id) }, open]
+        : [{ label: 'Go to code', run: () => post({ type: 'open', node: id }) }];
+    }
+    if (stall) {
+      return [{ label: 'Go to code', run: () => openAt(stall.node, stall.line) }];
+    }
+    if (failure && !step && mode === 'idle') {
+      const { id, line, name } = failure;
+      const go = {
+        label: line === undefined ? `Go to ${name}` : `Go to line ${line + 1}`,
+        run: () => openAt(id, line),
+      };
+      return replay.available
+        ? [go, { label: 'Replay', run: () => post({ type: 'replay/start' }) }]
+        : [go];
+    }
+    return [];
+  });
+
+  const menu = $derived.by((): MenuItem[][] => [
+    [
+      { label: 'Find a function', hint: 'Ctrl+F', run: () => (panel = 'search') },
+      {
+        label: 'Slowest functions',
+        run: () => {
+          refreshSlowest();
+          panel = 'slowest';
+        },
+      },
+      { label: 'Compare two runs', run: () => post({ type: 'compare/start' }) },
+      ...(replay.available && !replay.active && mode === 'idle'
+        ? [{ label: 'Replay the last run', run: () => post({ type: 'replay/start' }) }]
+        : []),
+    ],
+    [
+      {
+        label: 'Only what ran',
+        checked: view.ranOnly,
+        run: () => setView({ ranOnly: !view.ranOnly }),
+      },
+      ...(folders.length > 1 ? [{ label: 'Choose a folder', run: () => (panel = 'folders') }] : []),
+      { label: 'Fit map to window', run: () => controller?.fit() },
+    ],
+  ]);
 
   function handle(message: ExtToWebview): void {
     switch (message.type) {
@@ -168,7 +221,6 @@
       case 'graph/reset':
         hasGraph = message.nodes.length > 0;
         controller?.reset(message.nodes, message.edges, message.expanded);
-        if (hasGraph) requestAnimationFrame(() => (booted = true));
         break;
       case 'graph/patch':
         controller?.patch(message);
@@ -176,12 +228,10 @@
       case 'run/state':
         if (mode === 'idle' && message.mode !== 'idle') {
           controller?.startRun();
-          history = [];
-          rate = 0;
         }
         mode = message.mode;
-        runLabel = message.label ?? '';
-        if (message.mode === 'idle') controller?.clearActivity();
+        if (message.mode !== 'idle') estimated = /\bsampled\b/.test(message.label ?? '');
+        if (message.mode === 'idle') controller?.finishRun();
         break;
       case 'heat/reset':
         controller?.resetHeat(
@@ -205,18 +255,17 @@
         break;
       case 'activity':
         controller?.applyActivity(message);
-        for (const { count } of message.touched) callsThisSecond += count;
         break;
       case 'reveal':
         controller?.reveal(message.node);
         break;
       case 'find':
-        searching = true;
+        panel = 'search';
         break;
       case 'compare':
         comparison = message.active ? message : undefined;
         controller?.setCompare(message.changes ?? [], message.byTime === true);
-        if (message.active) slowOpen = false;
+        if (message.active) panel = undefined;
         break;
       case 'map/status':
         mapStatus = { ...message };
@@ -235,9 +284,9 @@
     const onKey = (event: KeyboardEvent): void => {
       if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
         event.preventDefault();
-        searching = true;
-      } else if (event.key === 'Escape' && searching) {
-        searching = false;
+        panel = 'search';
+      } else if (event.key === 'Escape') {
+        panel = undefined;
       }
     };
     window.addEventListener('keydown', onKey);
@@ -245,18 +294,9 @@
     post({ type: 'ready', protocol: PROTOCOL_VERSION });
     // While something runs, report how often the map actually renders.
     const perf = setInterval(() => {
-      if (slowOpen || view.heatBy === 'time') refreshSlowest();
-      const renders = controller?.takeRenderCount() ?? 0;
-      const calls = callsThisSecond;
-      callsThisSecond = 0;
-      if (mode === 'idle') {
-        fps = undefined;
-        return;
-      }
-      fps = renders;
-      rate = calls;
-      history = [...history.slice(-29), calls];
-      post({ type: 'perf', fps: renders });
+      if (panel === 'slowest') refreshSlowest();
+      const fps = controller?.takeRenderCount() ?? 0;
+      if (mode !== 'idle') post({ type: 'perf', fps });
     }, 1000);
     return () => {
       clearInterval(perf);
@@ -267,117 +307,75 @@
 </script>
 
 <div class="shell">
-  <Toolbar
-    {mode}
-    paused={mode === 'replay' && !replay.playing}
-    label={runLabel}
-    {stats}
-    {busy}
-    {rate}
-    {history}
-    {errors}
-    {stuck}
-    connected={status === 'connected'}
-    {connection}
-    {view}
-    {folders}
-    canReplay={replay.available && !replay.active && mode === 'idle'}
-    onfit={() => controller?.fit()}
-    onrelayout={() => controller?.relayout()}
-    onexpand={() => controller?.expandAll()}
-    oncollapse={() => controller?.collapseAll()}
-    onview={setView}
-    onreplay={() => post({ type: 'replay/start' })}
-    oncompare={() => post({ type: 'compare/start' })}
-    onsearch={() => (searching = !searching)}
-    {searching}
-    onslowest={() => {
-      slowOpen = !slowOpen;
-      if (slowOpen) refreshSlowest();
-    }}
-    {slowOpen}
-    onopenstuck={(s) =>
-      post(
-        s.line === undefined
-          ? { type: 'open', node: s.node }
-          : { type: 'open', node: s.node, line: s.line },
-      )}
-  />
-  <div
-    class="stage"
-    class:booted
-    bind:clientWidth={stageWidth}
-    bind:clientHeight={stageHeight}
-    title={fps !== undefined ? `${fps} map frames per second` : undefined}
-  >
-    <Graph {events} onready={(c) => (controller = c)} />
-    {#if hasGraph}<div class="scan" aria-hidden="true"></div>{/if}
-    {#if status !== 'connected'}
-      <p class="notice" data-status={status}>{connection}</p>
-    {:else if !hasGraph}
-      <p class="notice">{emptyText}</p>
-    {:else if stats.shown === 0}
-      <p class="notice">{filteredText}</p>
+  <div class="stage">
+    <div class="map" class:beside={hasGraph && (panel ? panel !== 'search' : !!comparison)}>
+      <Graph {events} onready={(c) => (controller = c)} />
+    </div>
+    {#if notice}
+      <p class="notice" data-status={status}>{notice}</p>
     {/if}
-    {#if hover}
-      <Tooltip info={hover} width={stageWidth} height={stageHeight} />
+    {#if stats.open !== undefined}
+      <button type="button" class="back" onclick={() => controller?.openFile(undefined)}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg>
+        All files
+      </button>
     {/if}
-    {#if comparison && hasGraph}
-      <Compare
-        before={comparison.before ?? 'before'}
-        after={comparison.after ?? 'after'}
-        byTime={comparison.byTime === true}
-        changes={comparison.changes ?? []}
-        describe={(id) => controller?.describe(id)}
-        onpick={(id) => {
-          if (!controller?.reveal(id, true)) {
-            setView({ folder: undefined, ranOnly: false });
-            controller?.reveal(id, true);
-          }
-        }}
-        onclose={() => post({ type: 'compare/close' })}
-      />
-    {:else if slowOpen && hasGraph}
-      <Slowest
-        items={slowItems}
-        byTime={view.heatBy === 'time'}
-        onpick={(item) => {
-          if (!controller?.reveal(item.id, true)) {
-            setView({ folder: undefined, ranOnly: false });
-            controller?.reveal(item.id, true);
-          }
-        }}
-        onbytime={(on) => {
-          setView(on ? { heatBy: 'time', heat: true } : { heatBy: 'calls' });
-          refreshSlowest();
-        }}
-        onclose={() => (slowOpen = false)}
-      />
-    {/if}
-    {#if searching && hasGraph}
-      <Search
-        search={(q) => controller?.search(q) ?? []}
-        onpick={pickHit}
-        onclose={() => (searching = false)}
-      />
-    {/if}
-    {#if showLegend && hasGraph}
-      <Legend
-        {threads}
-        heat={view.heat}
-        {heatMax}
-        slowest={slowItems[0]?.own ?? 0}
-        byTime={view.heatBy === 'time'}
-        {errors}
-        open={view.legend}
-        ontoggle={() => setView({ legend: !view.legend })}
-      />
-    {/if}
-    {#if hasGraph && stats.shown > 0}
-      <canvas class="minimap" bind:this={minimapCanvas} title="Overview: click to move the view"
-      ></canvas>
+    {#if hasGraph}
+      {#if panel === 'search'}
+        <Search
+          search={(q) => controller?.search(q) ?? []}
+          onpick={pickHit}
+          onclose={() => (panel = undefined)}
+        />
+      {:else if panel === 'slowest'}
+        <Slowest
+          items={slowItems}
+          onpick={(item) => show(item.id)}
+          onclose={() => (panel = undefined)}
+        />
+      {:else if panel === 'folders'}
+        <section class="tw-list" aria-label="Folders">
+          <header>
+            <h2>Show one folder</h2>
+            <button type="button" onclick={() => (panel = undefined)}>Close</button>
+          </header>
+          <ol>
+            {#each [undefined, ...folders] as folder (folder ?? '*')}
+              <li>
+                <button
+                  type="button"
+                  aria-pressed={view.folder === folder}
+                  onclick={() => {
+                    controller?.openFile(undefined);
+                    setView({ folder });
+                    panel = undefined;
+                  }}
+                >
+                  <span class="name">
+                    {folder === undefined ? 'All folders' : folder === '' ? 'Root files' : folder}
+                  </span>
+                  {#if view.folder === folder}<span>shown now</span>{/if}
+                </button>
+              </li>
+            {/each}
+          </ol>
+        </section>
+      {:else if comparison}
+        <Compare
+          before={comparison.before ?? 'before'}
+          after={comparison.after ?? 'after'}
+          byTime={comparison.byTime === true}
+          changes={comparison.changes ?? []}
+          describe={(id) => controller?.describe(id)}
+          onpick={show}
+          onclose={() => post({ type: 'compare/close' })}
+        />
+      {/if}
     {/if}
   </div>
+  {#if hasGraph}
+    <StatusBar sentence={said} {actions} {menu} />
+  {/if}
   {#if replay.active}
     <Timeline
       t={replay.t}
@@ -391,8 +389,6 @@
       onspeed={(speed) => post({ type: 'replay/speed', speed })}
       onclose={() => post({ type: 'replay/close' })}
     />
-  {:else if mapping && hasGraph}
-    <footer class="hint">{mapping}</footer>
   {/if}
 </div>
 
@@ -411,41 +407,15 @@
     overflow: hidden;
   }
 
-  /* Power-on: the map fades in under one scan line, once. */
-  .stage :global(.graph) {
-    opacity: 0;
-    transition: opacity 420ms ease-out 80ms;
-  }
-
-  .stage.booted :global(.graph) {
-    opacity: 1;
-  }
-
-  .scan {
+  .map {
     position: absolute;
-    left: 0;
-    right: 0;
-    top: 0;
-    height: 1px;
-    z-index: 3;
-    background: var(--tw-path);
-    box-shadow: 0 0 8px var(--tw-path);
-    opacity: 0;
-    pointer-events: none;
+    inset: 0;
   }
 
-  .booted .scan {
-    animation: scan 620ms ease-in-out 1;
-  }
-
-  @keyframes scan {
-    0% {
-      top: 0;
-      opacity: 0.9;
-    }
-    100% {
-      top: 100%;
-      opacity: 0;
+  /* A list next to the map, not on top of it. */
+  @media (min-width: 900px) {
+    .map.beside {
+      right: 376px;
     }
   }
 
@@ -454,11 +424,10 @@
     top: 40%;
     left: 0;
     right: 0;
-    margin: 0;
-    padding: 0 1.5rem;
+    max-width: 52ch;
+    margin: 0 auto;
+    padding: 0 24px;
     text-align: center;
-    font-family: var(--tw-mono);
-    font-size: 11px;
     color: var(--tw-dim);
     pointer-events: none;
   }
@@ -467,40 +436,38 @@
     color: var(--tw-error);
   }
 
-  .minimap {
+  .back {
     position: absolute;
-    right: 8px;
-    bottom: 8px;
-    z-index: 3;
-    width: 132px;
-    height: 84px;
-    border: 1px solid var(--tw-line);
-    background: color-mix(in srgb, var(--tw-bg) 88%, transparent);
-    cursor: crosshair;
+    top: 16px;
+    left: 16px;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px 0 8px;
+    border: 0;
+    border-radius: 4px;
+    background: var(--tw-panel);
+    color: var(--tw-text);
+    font: inherit;
+    cursor: pointer;
   }
 
-  .hint {
-    padding: 4px 10px;
-    border-top: 1px solid var(--tw-line);
-    background: var(--tw-bar);
-    font-family: var(--tw-mono);
-    font-size: 10px;
-    color: var(--tw-dim);
+  .back:hover {
+    background: var(--tw-hover);
   }
 
-  @media (max-width: 760px) {
-    .minimap {
-      display: none;
-    }
+  .back:focus-visible {
+    outline: 2px solid var(--tw-focus);
+    outline-offset: 1px;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .stage :global(.graph) {
-      transition: none;
-    }
-
-    .booted .scan {
-      animation: none;
-    }
+  .back svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
   }
 </style>

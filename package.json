@@ -227,13 +227,13 @@
           "type": "number",
           "default": 150,
           "minimum": 0,
-          "markdownDescription": "Open the map with every file expanded when it has at most this many functions; larger maps start at file level.",
+          "markdownDescription": "Show every function on the map when there are at most this many; larger maps show files first.",
           "order": 3
         },
         "tracewave.followActive": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "While debugging, centre the map on the function where execution is paused, expanding its file if needed.",
+          "markdownDescription": "While debugging, keep the function where execution is paused in view on the map.",
           "order": 4
         },
         "tracewave.pythonPath": {
@@ -330,7 +330,6 @@
     "typescript-eslint": "^8.76.0"
   },
   "dependencies": {
-    "@dagrejs/dagre": "^3.1.5",
     "cytoscape": "^3.35.1"
   }
 }

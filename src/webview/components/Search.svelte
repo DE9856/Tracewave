@@ -55,7 +55,7 @@
   const base = (file: string): string => file.slice(file.lastIndexOf('/') + 1);
 </script>
 
-<div class="search" role="search">
+<div class="tw-list search" role="search">
   <input
     bind:this={input}
     bind:value={query}
@@ -96,27 +96,21 @@
 </div>
 
 <style>
-  .search {
-    position: absolute;
-    top: 8px;
-    right: 10px;
-    z-index: 5;
-    width: min(300px, calc(100% - 20px));
-    font-family: var(--tw-mono);
-    font-size: 11px;
-  }
-
   input {
     box-sizing: border-box;
     width: 100%;
-    padding: 5px 8px;
-    border: 1px solid var(--tw-path);
-    border-radius: 0;
-    background: var(--tw-bar);
+    height: 40px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
     color: var(--tw-text);
     font: inherit;
     outline: none;
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--tw-path) 14%, transparent);
+  }
+
+  .search:focus-within {
+    border-color: var(--tw-focus);
   }
 
   input::placeholder {
@@ -125,38 +119,33 @@
 
   ul {
     margin: 0;
-    padding: 2px 0;
-    list-style: none;
-    max-height: 260px;
+    padding: 0 6px 6px;
     overflow-y: auto;
-    border: 1px solid var(--tw-line);
-    border-top: none;
-    background: color-mix(in srgb, var(--tw-bar) 97%, transparent);
+    list-style: none;
   }
 
   li {
     display: flex;
-    flex-direction: column;
-    padding: 3px 8px;
-    border-left: 2px solid transparent;
+    align-items: baseline;
+    gap: 10px;
+    padding: 5px 8px;
+    border-radius: 4px;
     cursor: pointer;
   }
 
   li.active {
-    border-left-color: var(--tw-path);
-    background: color-mix(in srgb, var(--tw-path) 10%, transparent);
+    background: var(--tw-hover);
+    outline: 1px solid transparent;
   }
 
-  .name {
-    color: var(--tw-text);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  :global(body.vscode-high-contrast) li.active,
+  :global(body.vscode-high-contrast-light) li.active {
+    outline-color: var(--tw-focus);
   }
 
   .where {
-    color: var(--tw-dim);
-    font-size: 10px;
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -164,11 +153,9 @@
 
   .where b {
     font-weight: 400;
-    color: color-mix(in srgb, var(--tw-text) 70%, var(--tw-dim));
   }
 
   li.none {
-    color: var(--tw-dim);
     cursor: default;
   }
 </style>

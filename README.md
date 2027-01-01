@@ -1,22 +1,20 @@
 # Tracewave
 
-**See your code run.** Tracewave draws a map of your project (files, functions and who calls
-whom) and lights up the code as it executes. The running function glows, the call stack is
-traced along the map, recently run functions fade out, and the running line is highlighted in
-the editor.
+**See your code run.** Tracewave draws your project like a transit map (files, functions and who
+calls whom) and a train rides it as the code executes: from caller to function and back, lighting
+the line behind it. The running line is highlighted in the editor.
 
 - **Debug mode** works with any language VS Code can debug: pause at a breakpoint and the paused
   call stack lights up on the map.
 - **Live mode** runs a Python, JavaScript or TypeScript program and animates the map while it
   runs (Python 3.9+ or Node.js 18+, nothing to install).
-- **Heatmap** tints every function by how often it was called.
 - **Replay** any run: scrub back and forth, slow it down, or save it as a recording to share.
 
 ## Getting started
 
 1. Open a folder and run **Tracewave: Open Map** from the Command Palette. Tracewave maps the
-   workspace in the background; small projects open fully expanded, larger ones at file level
-   (double-click a file to expand it).
+   workspace in the background; small projects show every function, larger ones
+   show files first (click a file, then **Show its functions**).
 2. Click a function on the map to open it in the editor. **Reveal in Map** (editor or Explorer
    context menu) does the opposite.
 3. Then either:
@@ -26,48 +24,46 @@ the editor.
      title bar). The program runs in a terminal while the map lights up. TypeScript runs with
      Node's built-in type stripping (Node 22.18+).
 
-When a run ends, **Replay last run** in the map's toolbar plays it back with a timeline.
+When a run ends, **Replay the last run** under **More** plays it back with a timeline.
 
 ## Reading the map
 
-Each file is a module panel with its functions stacked inside as chips (ƒ function, ◆ method,
-+ constructor). Modules are laid out left to right following the calls between them; a big
-project is packed into a grid.
+**Small projects** show every function. Each file is a coloured line with its name on it, each
+function is a station, and a white interchange is a function that calls several others.
 
-| On the map                              | Meaning                                              |
-| --------------------------------------- | ---------------------------------------------------- |
-| Chip with a white outline and glow      | The function running right now (top of a stack)      |
-| Green outline                           | A caller further down the call stack                 |
-| Green trace with moving dots            | The call path of the current stack                   |
-| Green edge that cools to grey           | Ran in the last 1.5 seconds                          |
-| Red outline, red LED, `!n`              | Raised an exception (or the debugger stopped on one) |
-| `! ValueError` beside a chip            | The last exception's type; hover for its message     |
-| Dashed yellow outline, `stuck? L42 5s`  | No progress for a while: an endless loop, or waiting on input, a lock or the network. The status bar names the file and line; click it to open the line |
-| Dashed yellow outline, `looping? 12s`   | One function has stayed on the stack, calling only what it called before: an endless loop, or just a long one |
-| Dashed grey trace                       | A call seen only at runtime                          |
-| Number and LED on a chip                | Calls in this run                                    |
-| Bar along a chip's bottom (Heatmap on)  | Call count, on a log scale                           |
-| Brackets around a module                | Code is running in it                                |
+**Larger projects** show files. Each folder is a line and each file a station; lines meet where
+folders call each other. Only files that ran are named. Click a file to see what it is, then
+**Show its functions** to open it; **All files** goes back.
 
-The main thread is green; other threads get amber, blue, purple and orange, named in the
-legend. In live mode, exceptions are counted for every function they leave (Python 3.12+), for
-the function that raised an uncaught one (3.9–3.11), or for the function that threw, caught or
-not (Node). High-contrast themes get a plain version
-without glows or particles, and nothing moves when the system asks for reduced motion.
+| On the map                      | Meaning                                                             |
+| ------------------------------- | ------------------------------------------------------------------- |
+| The train (a white ring)        | The function running right now                                      |
+| Lines in full colour            | The calls that led there                                            |
+| White station, bright name      | Ran in this run                                                     |
+| Smaller trains                  | Other threads                                                       |
+| Red station and name            | An exception left this function                                     |
+| Dashed yellow ring              | No progress for a while: a long or endless loop, or waiting on input, a lock or the network |
 
-### Toolbar
+The train rides every call while you step through code or replay slowly. Programs that are too
+fast for that keep their busy lines lit, and the train hops to where most of the work is.
 
-- **Find** (Ctrl+F in the map): type part of a function's name (or its file, or a few of its
-  letters in order) and press Enter to jump to it; its file is expanded if needed.
-- **Fit**, **Re-layout**, **Expand all**, **Collapse all**.
-- **Heatmap**: tint functions by call count in the current or last run.
-- **Slowest**: the functions that took the most time in a live run (own time: not counting the
-  functions they called). Click one to find it on the map; **Heatmap by time** shades the map
-  and its counters by own time instead of calls. Hovering a function shows its total and own
-  time.
+The sentence under the map says what is happening: the running function, the exception that
+ended the run (with a button to its code), code that looks stuck, or whatever the pointer is on,
+with its calls and time. In live mode, exceptions are counted for every function they leave
+(Python 3.12+), for the function that raised an uncaught one (3.9–3.11), or for the function that
+threw, caught or not (Node). The map follows light, dark and high-contrast themes, and the train
+doesn't travel when the system asks for reduced motion.
+
+### More
+
+- **Find a function** (Ctrl+F in the map): type part of a function's name (or its file, or a few
+  of its letters in order) and press Enter to jump to it.
+- **Slowest functions**: where a live run spent its time (own time: not counting the functions
+  they called). Click one to find it on the map.
+- **Compare two runs** and **Replay the last run**: see below.
 - **Only what ran**: hide everything that didn't run.
-- **Folder**: show one folder of the project.
-- **Replay last run**: open the timeline (play, pause, scrub, 0.25× to 8× speed).
+- **Choose a folder**: show one folder of the project.
+- **Fit map to window**.
 
 ## Recordings
 
@@ -78,7 +74,7 @@ Every live run, debug session and demo is kept in memory (setting `tracewave.rec
   map and every update with its time. Recordings are plain JSON lines.
 - **Tracewave: Open Recording…** (or right-click a `.tracewave.jsonl` file in the Explorer)
   replays a saved recording, even after the code has changed.
-- **Tracewave: Compare Recordings…** (or the compare button in the map's toolbar) puts two runs
+- **Tracewave: Compare Recordings…** (or **Compare two runs** under **More**) puts two runs
   side by side: pick the run before a change
   and the run after (the last run or a saved recording). The map marks each function that
   changed: **! fails now**, **+ new**, **− not run**, **▲ 3.1×** slower, **▼ 2.0×** faster,
@@ -113,7 +109,7 @@ Every live run, debug session and demo is kept in memory (setting `tracewave.rec
 | `tracewave.include`           | common source types | Glob of the files to map                                        |
 | `tracewave.exclude`           | build and venv folders | Globs left off the map (on top of `files.exclude`)          |
 | `tracewave.maxFiles`          | `2000`             | The most files mapped                                            |
-| `tracewave.expandAllBelow`    | `150`              | Open fully expanded up to this many functions                    |
+| `tracewave.expandAllBelow`    | `150`              | Show every function up to this many (else files)                  |
 | `tracewave.followActive`      | `true`             | While debugging, centre the map on the paused function           |
 | `tracewave.pythonPath`        | `""`               | Python for live mode (default: the Python extension's interpreter, else `py -3` / `python3`) |
 | `tracewave.nodePath`          | `""`               | Node.js for live mode on JavaScript and TypeScript (default: `node`) |
@@ -159,18 +155,18 @@ Every live run, debug session and demo is kept in memory (setting `tracewave.rec
   but call counts and times are estimates: calls shorter than a few milliseconds can be missed,
   back-to-back calls of the same function can count as one, and only uncaught exceptions are
   reported (Python). On Node, sampled call counts are rough (V8 sometimes leaves frames out of a
-  sample, so one call can count as two or three); its times are the reliable part. The map's run
-  badge says **sampled**.
+  sample, so one call can count as two or three); its times are the reliable part. The map says
+  "called **about** 12 times" for such runs.
 - On Node, the running stack is sampled every 100 ms, so very short calls may never show on the
   stack (their call counts are always exact). Worker threads of your program are not traced.
 - Live runs use a VS Code terminal that is not a real TTY: `isatty()` is false, so programs
   print without colours, and full-screen terminal programs won't work.
-- In very large maps (more than 40 connected files) files are packed in a grid, and call lines
-  there are drawn directly instead of routed around other files. Dragging a function also turns
-  its routed lines back into plain ones (the route was planned for the old position); **Lay out again**
-  in the toolbar routes them again.
+- A function with several callers is drawn once, on the line of one of them; the train finds its
+  way there from the others along the drawn lines. The files map doesn't draw every call between
+  files, only where folders meet: open a file to see its callers and what it calls.
 - Calls the language server can't resolve (dynamic dispatch, callbacks) are missing from the
-  static map until they happen at runtime; then they appear as dashed edges.
+  static map until they happen at runtime; the train still goes there, and they are
+  drawn once the run is over.
 
 ## Privacy
 

@@ -1,5 +1,5 @@
 # Plan: build Tracewave (VS Code extension, see `PLAN.md` at repo root for full detail)
-Created 2026-12-19 · Updated 2026-12-19 (steps 6-14 added: user's order 7,1,2,3,6,5,8,9,4)
+Created 2026-12-19 · Updated 2027-01-01 (steps 6-14 added: user's order 7,1,2,3,6,5,8,9,4)
 
 ## Steps
 - [x] 0. Scaffold: TS + esbuild + Svelte 5, "Tracewave: Open Map" panel with ready/init handshake, tests, CI; done when build/lint/test pass and F5 shows "connected"
@@ -17,6 +17,10 @@ Created 2026-12-19 · Updated 2026-12-19 (steps 6-14 added: user's order 7,1,2,3
 - [x] 12. Compare two recordings (more/less/new/failed per function)
 - [x] 13. Sampling mode (lower overhead) for Python live runs, and stacks-only (no coverage) for Node
 - [ ] 14. User's F5 check in real VS Code, then commit (user)
+- [x] 15. Simpler webview look: transit-map mockups, 3 rounds, at https://claude.ai/artifact/5Amp474buUkrZJtEAcYsBj; user approved B1 Network + train + big-project version (2027-01-01)
+- [x] 16. Automatic layout, pure: `src/shared/metro` (folder lines + file stations; function tree with file colours), rides, labels, sentence; unit tests (no crossings, no gaps, labels apart)
+- [x] 17. Webview rebuilt on it: track.ts (map) + train.ts (activity), StatusBar sentence + More menu, file drill-in, light/dark/high contrast, Archivo, Arcade colours; old toolbar, legend, minimap, tooltip, heatmap and dagre removed
+- [x] 18. User tried the new look with F5 (first look OK 2027-01-01); the user commits it themselves
 
 ## Constraints and decisions
 - Repo root = this folder; user does git init and all GitHub work, Claude never pushes.

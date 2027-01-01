@@ -1,20 +1,19 @@
-# Handoff: what is left (2026-12-19)
+# Handoff: what is left (updated 2027-01-01)
 
-All building work in `PLAN.md` steps 6-13 is done and passing (lint, 119 unit, 22 py on 3.11 + 3.12,
-integration 7+3+2 with TRACEWAVE_PERF, vsix 26 files 408 KB). Nothing since 713d40d is committed.
+Steps 0-13 are committed (0948df9). The transit-map redesign (steps 15-18) is staged for the user to commit.
 
-## 1. User's F5 check (step 14)
-Only automated tests, headless screenshots and one Chrome drag have checked this so far. Try in the
-Extension Development Host (F5 "Run Extension"), on test/fixtures/py-basic and test/fixtures/node-live:
-- Run with Live Map on a `.py` file and on a `.js` file (default liveMode is now `counts`).
-- Slowest panel (clock button) and its "Heatmap by time" switch; hover a function for total/own time.
-- Ctrl+F in the map (Find in Map); Enter jumps to the function.
-- A file that raises: `! ValueError` badge beside the chip, message in the tooltip.
-- A file that loops/blocks: stuck badge `file:line`, click opens the line.
-- Drag a function on a busy map: its routed lines turn plain; "Lay out again" routes them again.
-- Save a recording, rename a function, run again, Compare (toolbar button): `↷ renamed` row.
-- One run with `tracewave.liveMode: sampled` (badge says sampled) and one with `exact`.
-Fix what the user reports before committing.
+## 1. User's F5 check (step 18)
+So far only automated tests and headless browser pictures have checked it. In the Extension
+Development Host (F5 "Run Extension"), on test/fixtures/py-basic, test/fixtures/node-live and a big project:
+- Run with Live Map on a `.py` and a `.js` file: the train rides, the lines behind it light up.
+- Debug with breakpoints: each step is a ride; the sentence gives the paused line.
+- Big project: folders are lines; click a file, "Show its functions", "All files".
+- A file that raises: red names, the sentence names the exception, "Go to" and "Replay" work.
+- A file that loops or blocks: dashed yellow ring and a sentence with the line.
+- More menu, Ctrl+F, Slowest functions, Compare two runs, Replay slider and speeds.
+- Light and high-contrast themes; a narrow panel.
+- One run with `tracewave.liveMode: sampled` (the sentence says "called about N times").
+The user had a first look (2027-01-01) and it worked; the full list is not confirmed.
 
 ## 2. Commit (user asks; Claude commits locally, never pushes)
 Ask: one commit per PLAN step, or one big commit. Conventional Commits, attribution lines per the
@@ -30,7 +29,7 @@ highlighting needs the map opened first).
 - Node: no source maps; program's worker threads and child processes are not traced; pause on every
   throw makes exception-heavy code slower.
 - Python 3.9-3.11 sees only uncaught exceptions (3.12+ sees every unwound frame).
-- Grid layout (>40 connected files) does not route call lines.
+- A function with several callers is drawn on one caller's line; the files map shows only links between folders.
 - Compare uses one run of each (timing noise); rename pairing is a heuristic.
 - Find in Map searches names and paths only.
 - Sampled mode counts are estimates; Node sampled counts are rough (V8 drops frames from samples).

@@ -1,64 +1,88 @@
-// The map's console palette. The map is a black console whatever the VS Code theme, except in
-// high-contrast themes, where it takes the theme's own colours and drops glows and particles.
-// Cytoscape doesn't parse every CSS colour form, so theme variables go through a probe element.
+// The map's colours: one line colour per file (or folder) on a plain ground, in a dark and a light
+// version. High-contrast themes use the theme's own colours instead.
 
-export const FONT_HEAD = "'Chakra Petch', 'Segoe UI', sans-serif";
-export const FONT_MONO = "'Martian Mono', 'Cascadia Mono', Consolas, monospace";
+export const FONT = "'Archivo', 'Segoe UI', system-ui, sans-serif";
 
 export interface ThemeColors {
   highContrast: boolean;
   bg: string;
-  panel: string;
-  header: string;
-  border: string;
   text: string;
   dim: string;
-  chip: string;
-  chipBorder: string;
-  edge: string;
-  /** The running path (thread 0) and the first thread colour. */
-  path: string;
-  /** Outline of the running function. */
-  running: string;
-  particle: string;
+  /** Interchanges and the train's ring. */
+  station: string;
   error: string;
-  /** A function that looks stuck (a hint, so not red). */
+  /** Error text: readable on the ground. */
+  errorText: string;
   warn: string;
-  /** One colour per thread (THREAD_COLOURS); the first is `path`. Red is kept for errors. */
-  threads: string[];
-  /** Heatmap scale, cool to hot. */
-  heat: string[];
-  /** Recently run: hot to cooled. */
-  fade: string[];
-  focus: string;
-  /** The colour of thread 0. */
-  accent: string;
-  fontHead: string;
-  fontMono: string;
+  good: string;
+  lines: LineColour[];
 }
 
-const CONSOLE: Omit<ThemeColors, 'highContrast'> = {
-  bg: '#08090b',
-  panel: 'rgba(255,255,255,0.028)',
-  header: 'rgba(255,255,255,0.05)',
-  border: '#3d434d',
-  text: '#eceff3',
-  dim: '#6f7682',
-  chip: '#121418',
-  chipBorder: '#3a4049',
-  edge: '#4a515c',
-  path: '#3be38b',
-  running: '#ffffff',
-  particle: '#eafff2',
-  error: '#ff4d5e',
-  warn: '#ffd23f',
-  threads: ['#3be38b', '#f5b942', '#5ac8fa', '#c084fc', '#ff9f6b'],
-  heat: ['#2b3038', '#2f6b4a', '#3be38b', '#eafff2'],
-  fade: ['#3be38b', '#2f6b4a', '#4a515c'],
-  focus: '#eceff3',
-  accent: '#3be38b',
-  fontHead: FONT_HEAD,
-  fontMono: FONT_MONO,
+export interface LineColour {
+  /** While code runs on it. */
+  lit: string;
+  /** At rest. */
+  rest: string;
+  plate: string;
+  plateText: string;
+}
+
+/** Share of a line's own colour while nothing runs on it; the rest is the ground. */
+const REST = 0.34;
+
+const line = (bg: string, lit: string, plate = lit, plateText = '#111111'): LineColour => ({
+  lit,
+  rest: mix(lit, bg, REST),
+  plate,
+  plateText,
+});
+
+// Arcade: bright lines on deep violet, or deeper ones on near-white. Red is kept for errors.
+const DARK_GROUND = '#120b24';
+const LIGHT_GROUND = '#fbf9ff';
+
+const DARK: ThemeColors = {
+  highContrast: false,
+  bg: DARK_GROUND,
+  text: '#ffffff',
+  dim: '#a99fc4',
+  station: '#ffffff',
+  error: '#ff4b3e',
+  errorText: '#ff8a80',
+  warn: '#ffe14d',
+  good: '#3ef0b0',
+  lines: [
+    line(DARK_GROUND, '#ff4fa3'),
+    line(DARK_GROUND, '#21d4fd'),
+    line(DARK_GROUND, '#b6f23c'),
+    line(DARK_GROUND, '#ff9a3d'),
+    line(DARK_GROUND, '#9d7bff'),
+    line(DARK_GROUND, '#3ef0b0'),
+    line(DARK_GROUND, '#ffe14d'),
+    line(DARK_GROUND, '#f08cff'),
+  ],
+};
+
+const LIGHT: ThemeColors = {
+  highContrast: false,
+  bg: LIGHT_GROUND,
+  text: '#1a1030',
+  dim: '#645a7d',
+  station: '#1a1030',
+  error: '#d92d20',
+  errorText: '#c4281c',
+  warn: '#8a5a00',
+  good: '#007a59',
+  lines: [
+    line(LIGHT_GROUND, '#e8308a', '#c9186c', '#ffffff'),
+    line(LIGHT_GROUND, '#00a5d1', '#00718f', '#ffffff'),
+    line(LIGHT_GROUND, '#7cb800', '#4b7300', '#ffffff'),
+    line(LIGHT_GROUND, '#f07800', '#a85400', '#ffffff'),
+    line(LIGHT_GROUND, '#7a4dff', '#6a3df0', '#ffffff'),
+    line(LIGHT_GROUND, '#00b383', '#007a59', '#ffffff'),
+    line(LIGHT_GROUND, '#e6b800'),
+    line(LIGHT_GROUND, '#c54fe0', '#9a2bb5', '#ffffff'),
+  ],
 };
 
 let probe: HTMLElement | undefined;
@@ -70,17 +94,18 @@ function cssColor(variables: string[], fallback: string): string {
   if (!probe.isConnected) document.body.appendChild(probe);
   probe.style.color = '';
   probe.style.color = raw ?? fallback;
-  // Computed colours are always rgb()/rgba(), which Cytoscape parses.
+  // Computed colours are always rgb()/rgba(), which canvas and Cytoscape both parse.
   return getComputedStyle(probe).color || fallback;
 }
 
-export function isHighContrast(): boolean {
-  const c = document.body.classList;
-  return c.contains('vscode-high-contrast') || c.contains('vscode-high-contrast-light');
+function bodyHas(...names: string[]): boolean {
+  return names.some((name) => document.body.classList.contains(name));
 }
 
 export function readThemeColors(): ThemeColors {
-  if (!isHighContrast()) return { ...CONSOLE, highContrast: false };
+  if (!bodyHas('vscode-high-contrast', 'vscode-high-contrast-light')) {
+    return bodyHas('vscode-light') ? LIGHT : DARK;
+  }
   const fg = cssColor(['--vscode-foreground'], '#ffffff');
   const bg = cssColor(['--vscode-editor-background'], '#000000');
   const border = cssColor(['--vscode-contrastBorder'], fg);
@@ -89,27 +114,19 @@ export function readThemeColors(): ThemeColors {
   return {
     highContrast: true,
     bg,
-    panel: bg,
-    header: bg,
-    border,
     text: fg,
     dim: fg,
-    chip: bg,
-    chipBorder: border,
-    edge: border,
-    path: active,
-    running: active,
-    particle: active,
+    station: fg,
     error,
+    errorText: error,
     warn: active,
-    threads: [active, fg, active, fg, active],
-    heat: [bg, border, active, active],
-    fade: [active, border, border],
-    focus: active,
-    accent: active,
-    fontHead: FONT_HEAD,
-    fontMono: FONT_MONO,
+    good: fg,
+    lines: [{ lit: active, rest: border, plate: fg, plateText: bg }],
   };
+}
+
+export function lineColour(c: ThemeColors, index: number): LineColour {
+  return c.lines[index % c.lines.length] as LineColour;
 }
 
 /** Calls `onChange` when VS Code switches theme (it rewrites the body class). */
@@ -119,32 +136,11 @@ export function observeTheme(onChange: () => void): () => void {
   return () => observer.disconnect();
 }
 
-/** `rgba()` of a `#rrggbb` or `rgb()` colour with the given alpha. */
-export function withAlpha(color: string, alpha: number): string {
-  if (color.startsWith('#') && color.length === 7) {
-    const n = parseInt(color.slice(1), 16);
-    return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
-  }
-  const m = /rgba?\(([^)]+)\)/.exec(color);
-  if (m) {
-    const [r, g, b] = (m[1] ?? '').split(',').map((s) => s.trim());
-    return `rgba(${r},${g},${b},${alpha})`;
-  }
-  return color;
-}
-
-/** A colour on a multi-stop scale, t in 0..1 (interpolated when the stops are `#rrggbb`). */
-export function onScale(stops: readonly string[], t: number): string {
-  const k = Math.max(0, Math.min(1, t));
-  if (stops.length < 2 || !stops.every((s) => /^#[0-9a-f]{6}$/i.test(s))) {
-    return stops[Math.round(k * (stops.length - 1))] ?? '#000000';
-  }
-  const x = k * (stops.length - 1);
-  const i = Math.min(stops.length - 2, Math.floor(x));
-  const a = parseInt((stops[i] as string).slice(1), 16);
-  const b = parseInt((stops[i + 1] as string).slice(1), 16);
-  const f = x - i;
-  const ch = (shift: number): number =>
-    Math.round(((a >> shift) & 255) + (((b >> shift) & 255) - ((a >> shift) & 255)) * f);
-  return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
+/** `share` of colour `a` over `b`, both `#rrggbb`. */
+function mix(a: string, b: string, share: number): string {
+  const x = parseInt(a.slice(1), 16);
+  const y = parseInt(b.slice(1), 16);
+  const channel = (shift: number): number =>
+    Math.round(((x >> shift) & 255) * share + ((y >> shift) & 255) * (1 - share));
+  return `rgb(${channel(16)},${channel(8)},${channel(0)})`;
 }

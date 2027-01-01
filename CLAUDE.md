@@ -22,7 +22,9 @@ VS Code extension that maps a project and lights up running code. Full plan and 
 - Message types live in src/shared/protocol.ts; change both sides together and bump PROTOCOL_VERSION on breaking changes.
 - Inside the core, paths are POSIX and workspace-relative; convert only at the boundaries (core/paths.ts).
 - Cytoscape owns the graph elements; never put nodes or edges in Svelte reactive state.
-- Activity is drawn on the overlay canvas (src/webview/graph/highlight.ts). Never restyle Cytoscape elements per frame:
+- The map is a transit map: layout is pure and in src/shared/metro (files-layout: folder = line; functions-layout:
+  file = colour), drawn on a canvas below Cytoscape (graph/track.ts); Cytoscape holds invisible stations for pointing.
+- Activity (the train) is drawn on the overlay canvas (src/webview/graph/train.ts). Never restyle Cytoscape elements per frame:
   every element change redraws the whole graph (100+ ms on large graphs).
 - Every Disposable goes into context.subscriptions. No synchronous file I/O in the extension host.
 - Log through log.ts (LogOutputChannel "Tracewave"), never console.log in the extension.
@@ -55,8 +57,8 @@ VS Code extension that maps a project and lights up running code. Full plan and 
   `from __future__ import annotations`). It must never crash or alter the user's program: catch, warn on stderr, continue.
 
 ## Dependencies
-- Runtime (bundled into the webview): cytoscape, @dagrejs/dagre (module layout). Nothing else without asking the user first.
-- Fonts: Chakra Petch SemiBold + Martian Mono (OFL) in media/fonts, bundled by esbuild's file loader next to main.css.
+- Runtime (bundled into the webview): cytoscape. Nothing else without asking the user first.
+- Font: Archivo (OFL, latin subset) in media/fonts, bundled by esbuild's file loader next to main.css.
 
 ## Gotchas
 - TypeScript is pinned to ~6.0: typescript-eslint does not support TS 7 yet.

@@ -57,15 +57,9 @@
   }
 </script>
 
-<div class="timeline" role="group" aria-label="Replay">
-  <button
-    type="button"
-    class="play"
-    onclick={() => (playing ? onpause() : onplay())}
-    aria-label={playing ? 'Pause' : 'Play'}
-    title={playing ? 'Pause' : 'Play'}
-  >
-    {playing ? '❚❚' : '▶'}
+<div class="timeline" role="group" aria-label={`Replay of ${label}`}>
+  <button type="button" class="play" onclick={() => (playing ? onpause() : onplay())}>
+    {playing ? 'Pause' : 'Play'}
   </button>
   <input
     type="range"
@@ -75,6 +69,7 @@
     value={shown}
     style:--progress="{duration > 0 ? (shown / duration) * 100 : 0}%"
     aria-label="Position in the recording"
+    aria-valuetext={`${clock(shown)} of ${clock(duration)}`}
     oninput={(e) => {
       dragging = Number(e.currentTarget.value);
       onseek(dragging);
@@ -82,103 +77,91 @@
     onchange={() => (dragging = undefined)}
   />
   <span class="time">{clock(shown)} / {clock(duration)}</span>
-  <select
-    aria-label="Speed"
-    title="Playback speed"
-    value={speed}
-    onchange={(e) => onspeed(Number(e.currentTarget.value))}
-  >
+  <select aria-label="Speed" value={speed} onchange={(e) => onspeed(Number(e.currentTarget.value))}>
     {#each REPLAY_SPEEDS as s (s)}
       <option value={s}>{s}×</option>
     {/each}
   </select>
-  <span class="label" title={label}>{label}</span>
-  <button type="button" onclick={onclose} title="Close the replay and show the workspace map">
-    Close
-  </button>
+  <button type="button" onclick={onclose}>Close replay</button>
 </div>
 
 <style>
   .timeline {
     display: flex;
     align-items: center;
-    gap: 9px;
-    height: 34px;
-    padding: 0 8px;
-    border-top: 1px solid var(--tw-line);
-    background: var(--tw-bar);
-    font-family: var(--tw-mono);
-    font-size: 10.5px;
+    gap: 12px;
+    flex: none;
+    padding: 0 16px 12px 24px;
     color: var(--tw-dim);
   }
 
-  /* The track: tick marks every 10 % under a thin green progress line. */
+  /* A line like the ones on the map, with the train as its handle. */
   input[type='range'] {
     flex: 1;
-    min-width: 6rem;
-    height: 16px;
+    min-width: 5rem;
+    height: 22px;
     margin: 0;
     appearance: none;
     background:
-      linear-gradient(var(--tw-path), var(--tw-path)) 0 50% / var(--progress) 2px no-repeat,
-      linear-gradient(var(--tw-line), var(--tw-line)) 0 50% / 100% 1px no-repeat,
-      repeating-linear-gradient(to right, var(--tw-border) 0 1px, transparent 1px calc(10% - 0.1px))
-        0 100% / 100% 4px no-repeat;
+      linear-gradient(var(--tw-text), var(--tw-text)) 0 50% / var(--progress) 6px no-repeat,
+      linear-gradient(var(--tw-hover), var(--tw-hover)) 0 50% / 100% 6px no-repeat;
     cursor: pointer;
   }
 
   input[type='range']::-webkit-slider-thumb {
     appearance: none;
-    width: 3px;
-    height: 14px;
-    background: var(--tw-text);
-    box-shadow: 0 0 6px var(--tw-path);
+    width: 18px;
+    height: 18px;
+    border: 4px solid var(--tw-text);
+    border-radius: 50%;
+    background: var(--tw-bg);
   }
 
   button,
   select {
-    height: 22px;
-    padding: 0 6px;
-    border: 1px solid var(--tw-line);
-    border-radius: 0;
+    height: 30px;
+    padding: 0 12px;
+    border: 1px solid var(--tw-edge);
+    border-radius: 4px;
     background: var(--tw-bg);
     color: var(--tw-text);
     font: inherit;
     cursor: pointer;
   }
 
-  .play {
-    min-width: 26px;
-    color: var(--tw-path);
-    border-color: color-mix(in srgb, var(--tw-path) 45%, transparent);
+  select {
+    padding: 0 6px;
   }
 
-  button:hover {
-    border-color: var(--tw-border);
+  .play {
+    min-width: 68px;
+    background: var(--tw-panel);
+  }
+
+  button:hover,
+  select:hover {
+    background: var(--tw-hover);
   }
 
   button:focus-visible,
   select:focus-visible,
   input:focus-visible {
-    outline: 1px solid var(--vscode-focusBorder, var(--tw-path));
+    outline: 2px solid var(--tw-focus);
     outline-offset: 1px;
   }
 
   .time {
     font-variant-numeric: tabular-nums;
-    color: var(--tw-text);
   }
 
-  .label {
-    max-width: 12rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
+  @media (max-width: 480px) {
+    .timeline {
+      flex-wrap: wrap;
+      padding: 0 12px 10px;
+    }
 
-  @media (max-width: 760px) {
-    .label {
-      display: none;
+    input[type='range'] {
+      flex-basis: 50%;
     }
   }
 </style>

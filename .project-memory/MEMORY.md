@@ -6,17 +6,17 @@ Asked about the project's past? If the answer isn't below or in a topic file, se
 Tracewave: VS Code extension ("See your code run"): project call map + live execution glow. TS + esbuild, Svelte 5 + Cytoscape webview, stdlib Python tracer in `python/`. Conventions and commands: `CLAUDE.md`; full plan: `PLAN.md` (repo root).
 
 ## Current work
-- Goal: get the uncommitted work (phase 5 + improvements, PLAN steps 6-13) checked by the user and committed.
-- Plan: `.project-memory/PLAN.md`, step 14 of 14 (user F5 check + commit)
-- Done: phases 0-4 committed (last 713d40d). Uncommitted but finished: phase 5 + HUD redesign + steps 6-13 (Node live, exception names, stuck file:line, routing, Find, timing, compare, sampled/counts modes; liveMode default `counts`). 119 unit, 22 py, integration green; vsix 408 KB.
+- Goal: publish 0.1.0 with the transit-map redesign.
+- Plan: `.project-memory/PLAN.md`, step 5 (publishing); step 14 checklist partly done.
+- Done: steps 0-13 committed (0948df9). Steps 15-18 (redesign) done 2027-01-01, staged; the user commits and pushes it themselves (check `git log`). Colours: Arcade (user's pick).
 - In progress: nothing.
-- Next: follow `.project-memory/handoff.md`: 1. user's F5 check (checklist there) 2. fix findings 3. commit when asked (ask: per step or one) 4. user pushes, CI = first Linux run.
+- Next: 1. user commits and pushes the staged redesign (first CI run on Linux) 2. remaining checks in `.project-memory/handoff.md` 3. publishing (step 5)
 - Blockers / open questions: publisher ID; GitHub repository URL; activate on debug start?
-- Updated: 2026-12-19, Claude (session end)
+- Updated: 2027-01-01, Claude
 
 ## Rules & gotchas
 - Development happens on Windows 11 (not Fedora); Linux support is checked only by CI.
-- Activity glow is drawn on an overlay canvas; never restyle Cytoscape per frame (2-4 fps on 2,100 nodes vs 60 fps).
+- The train is drawn on an overlay canvas; never restyle Cytoscape per frame (2-4 fps on 2,100 nodes vs 60 fps).
 - Commands, conventions and gotchas live in `CLAUDE.md`; don't duplicate them here.
 - Python test override env var is `TRACEWAVE_PYTHON` (this machine has a `PYTHON` env var pointing at a folder).
 
