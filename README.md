@@ -17,8 +17,8 @@ the line behind it. The running line is highlighted in the editor.
 1. Open a folder and run **Tracewave: Open Map** from the Command Palette. Tracewave maps the
    workspace in the background; small projects show every function, larger ones
    show files first (click a file, then **Show its functions**).
-2. Click a function on the map to open it in the editor. **Reveal in Map** (editor or Explorer
-   context menu) does the opposite.
+2. Click a function on the map to open its code in the editor. **Reveal in Map** (right-click in
+   the editor or Explorer) does the opposite.
 3. Then either:
    - **Debug** as usual (F5). Whenever execution pauses, the stack is drawn on the map and the
      map follows the paused function.
@@ -34,8 +34,8 @@ When a run ends, **Replay the last run** under **More** plays it back with a tim
 function is a station, and a white interchange is a function that calls several others.
 
 **Larger projects** show files. Each folder is a line and each file a station; lines meet where
-folders call each other. Only files that ran are named. Click a file to see what it is, then
-**Show its functions** to open it; **All files** goes back.
+folders call each other. Files are named once they run, or when you point at them. Click a file
+and then **Show its functions** (or double-click it) to open it; **All files** goes back.
 
 | On the map                      | Meaning                                                             |
 | ------------------------------- | ------------------------------------------------------------------- |
@@ -50,8 +50,8 @@ The train rides every call while you step through code or replay slowly. Program
 fast for that keep their busy lines lit, and the train hops to where most of the work is.
 
 The sentence under the map says what is happening: the running function, the exception that
-ended the run (with a button to its code), code that looks stuck, or whatever the pointer is on,
-with its calls and time. In live mode, exceptions are counted for every function they leave
+ended the run (with a button to its code), code that seems stuck or keeps looping, or whatever
+the pointer is on, with its calls and time. In live mode, exceptions are counted for every function they leave
 (Python 3.12+), for the function that raised an uncaught one (3.9–3.11), or for the function that
 threw, caught or not (Node). The map follows light, dark and high-contrast themes, and the train
 doesn't travel when the system asks for reduced motion.
@@ -73,7 +73,7 @@ When a run fails, the map shows where:
 
 ## Recordings
 
-Every live run, debug session and demo is kept in memory (setting `tracewave.recordRuns`).
+The last live run or debug session is kept in memory (setting `tracewave.recordRuns`).
 
 - **Tracewave: Replay Last Run** plays it back on the map as it was during the run.
 - **Tracewave: Save Last Run as Recording…** writes a `.tracewave.jsonl` file: a snapshot of the
@@ -122,8 +122,8 @@ Every live run, debug session and demo is kept in memory (setting `tracewave.rec
 | `tracewave.liveMode`          | `"counts"`         | `counts` counts every call but samples stacks and time; `exact` also follows and times every call (about 3× slower on Python); `sampled` samples everything (fastest, estimates) |
 | `tracewave.liveLineHighlight` | `true`             | Highlight the running line during a live run                     |
 | `tracewave.recordRuns`        | `true`             | Keep the last run for replay and saving                          |
-| `tracewave.stuckSeconds` | `3` | Mark a function **stuck?** after this many seconds without progress (0: off) |
-| `tracewave.loopSeconds` | `10` | Mark a function **looping?** after this long in one loop that calls nothing new (0: off) |
+| `tracewave.stuckSeconds` | `3` | Warn when a function makes no progress for this many seconds (0: off) |
+| `tracewave.loopSeconds` | `10` | Warn when a function keeps looping, calling nothing new, for this many seconds (0: off) |
 
 ## How it works
 
@@ -161,7 +161,7 @@ Every live run, debug session and demo is kept in memory (setting `tracewave.rec
   but call counts and times are estimates: calls shorter than a few milliseconds can be missed,
   back-to-back calls of the same function can count as one, and only uncaught exceptions are
   reported (Python). On Node, sampled call counts are rough (V8 sometimes leaves frames out of a
-  sample, so one call can count as two or three); its times are the reliable part. The map says
+  sample, so one call can count as several); its times are the reliable part. The map says
   "called **about** 12 times" for such runs.
 - On Node, the running stack is sampled every 100 ms, so very short calls may never show on the
   stack (their call counts are always exact). Worker threads of your program are not traced.

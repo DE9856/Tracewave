@@ -13,7 +13,7 @@ One VS Code panel that shows **both** the project-wide structure **and** where e
 
 ```
 Language servers ─► StaticMapper ─┐
-DAP messages ─────► DebugTracker ─┼─► Core (GraphStore + Resolver + ActivityTracker + Throttle 30 Hz)
+DAP messages ─────► DebugTracker ─┼─► Core (graph + Resolver + live/debug state), MapHost at up to 30 Hz
 Python tracer ─TCP► LiveServer ───┘        │                                   │
                                            ▼                                   ▼
                                 Webview (Svelte + Cytoscape)          Editor decorations
@@ -38,14 +38,14 @@ Python tracer ─TCP► LiveServer ───┘        │                      
    - ★ Run the target like `python script.py`: set `sys.argv`, `sys.path[0] = dirname(script)` and `__main__`, and propagate the exit code. Flush and send `bye` at exit. If the socket fails, run untraced with a warning. **Never break the user's program.**
    - 3.9–3.11 use `sys.setprofile` + `threading.setprofile`. qualname is `co_qualname` on 3.11+; on 3.9–3.10 resolve by file + firstlineno (see Resolver).
 4. **Core** (pure TS, no `vscode` import, unit-testable in plain Node):
-   - `GraphStore` holds nodes, edges, a per-file index and file-level aggregation.
+   - `static-graph.ts` builds nodes and edges from per-file records; `shared/graph-view.ts` groups them by file.
    - ★ `Resolver` maps (file, line) to the innermost function whose range contains the line, then falls back to qualname, then to a file-level node. Both runtime sources resolve **by file + line**, not by name, so naming differences between languages and runtimes (`<locals>`, mangled names) don't matter.
-   - `ActivityTracker` holds per-thread stacks, the recent set with timestamps, counts and runtime edges (consecutive stack frames that have no static edge).
-   - `Throttle` coalesces updates to at most 30 per second.
-5. **Webview**: Svelte 5 for the UI around the graph (toolbar, legend, status, and later the timeline).
+   - `live-session.ts` and `debug-state.ts` hold the per-thread stacks and counts; calls that only show up at runtime are added to the map.
+   - The live controller merges updates, at most 30 per second.
+5. **Webview**: Svelte 5 for the UI around the map (status sentence, More menu, side lists, replay timeline).
    - ★ **Cytoscape owns the graph elements. The graph is never Svelte reactive state** (that would be too large and too slow). Svelte runes hold UI state only.
-   - Module layout (`shared/module-layout.ts`, dagre left to right; grid above 40 connected files) replaced fcose in the HUD redesign. ★ **Activity is drawn on an overlay canvas above Cytoscape** (`graph/highlight.ts`), never by restyling elements: a full Cytoscape redraw of ~6,000 elements costs 100+ ms on this machine (measured 2–4 fps), while the overlay only draws the running nodes and stack edges (60 fps on 2,100 nodes in VS Code). Edges are straight so the overlay can trace them from their endpoints. Panning uses `textureOnViewport`.
-   - Colours come from `--vscode-*` CSS variables, and the map restyles when the theme changes.
+   - Since phase 6 the layout is pure code in `src/shared/metro`. The map is drawn on a canvas below Cytoscape (`graph/track.ts`), which holds invisible stations for pan, zoom and pointing. ★ **Activity (the train) is drawn on a canvas above it** (`graph/train.ts`), never by restyling elements: a full Cytoscape redraw of ~6,000 elements costs 100+ ms on this machine, while the train runs at 60 fps on 2,100 functions.
+   - Colours are Tracewave's own (`graph/theme.ts`: dark and light); high-contrast themes use the `--vscode-*` variables. The map redraws when the theme changes.
    - CSP: `default-src 'none'; script-src 'nonce-X'; style-src ${cspSource}; img-src ${cspSource} data:; font-src ${cspSource}`. Svelte CSS is emitted to a file, not injected.
    - `WebviewPanelSerializer` restores the panel after a window reload.
 6. **Editor decorations**: one whole-line decoration for the running line in live mode. In debug mode it is off by default, because VS Code already highlights the paused line (setting `tracewave.debugLineHighlight`).
@@ -111,7 +111,7 @@ Each phase ends demoable. One task is roughly one commit.
 - [x] 1.5 Highlight engine (overlay canvas), plus "Tracewave (dev): Demo Activity" and "Load Demo or Synthetic Graph" commands (dev only) that feeds fake activity at 30 Hz: active glow, ~1.5 s fade, animated stack edges.
 - [x] 1.6 State restored after a window reload (serializer + `setState`: expanded files, positions, viewport).
 
-**Done when** a click opens the right file and line; the demo on a synthetic graph of 2,000 nodes stays at 50 fps or more (`TRACEWAVE_PERF=1 npm run test:integration`, or the fps readout in the toolbar); light and dark themes are both readable; a reload restores the panel.
+**Done when** a click opens the right file and line; the demo on a synthetic graph of 2,000 nodes stays at 50 fps or more (`TRACEWAVE_PERF=1 npm run test:integration`); light and dark themes are both readable; a reload restores the panel.
 
 Result (2026-12-19): 60 fps on 2,100 nodes / 3,900 edges in VS Code 1.151 on the dev machine; click-to-open covered by an integration test; themes and expand/collapse checked in a browser harness. Restore after restart verified by the user (close the debug window, F5 again).
 
@@ -162,7 +162,7 @@ Built-in Python mapper (added in phase 4, user's choice, 2026-12-19): when no la
 - [x] 5.2 Record a run to `.tracewave.jsonl` (graph snapshot + events); replay it with `Timeline.svelte` (play, pause, scrub, speed).
 - [x] 5.3 Thread colours and a legend.
 - [x] 5.4 Filters (by folder, "only nodes that ran") and a pass over the settings.
-- [ ] 5.5 Icon, README with a GIF, marketplace metadata; `vsce package` + `ovsx publish`. The user owns the publisher accounts and runs the publish step. (Done: icon, README, changelog, metadata, `npm run package`. Left for the user: demo GIF, publisher ID, repository URL, publishing.)
+- [ ] 5.5 Icon, README with a GIF, marketplace metadata; `vsce package` + `ovsx publish`. The user owns the publisher accounts and runs the publish step. (Done: icon, README with two GIFs, changelog, metadata, publisher `DE9856`, repository URL, `npm run package`. Left for the user: the upload.)
 
 Result (2026-12-19):
 - Heatmap and thread colours are drawn on the overlay canvas (no Cytoscape restyle); counts live in MapHost so a reloaded panel gets them back (`heat/reset`). Heat is log-scaled, summed into collapsed files.
@@ -173,24 +173,33 @@ Result (2026-12-19):
 
 **Done when** replaying a recording reproduces the run; the `.vsix` installs and works on clean VS Code and VSCodium on both operating systems.
 
+### Phase 6: Transit-map redesign (2027-01-01)
+The first look (toolbar, legend, minimap, tooltips, heatmap) was cluttered. The user chose a transit map with a travelling train.
+- [x] 6.1 Pure layout in `src/shared/metro` (folder lines with file stations; function tree coloured by file), with unit tests: lines never cross, labels don't overlap.
+- [x] 6.2 Map canvas (`graph/track.ts`) and train canvas (`graph/train.ts`) around invisible Cytoscape stations.
+- [x] 6.3 One status sentence and a More menu instead of the toolbar, legend, minimap and tooltips. Opening a file shows its functions.
+- [x] 6.4 Arcade colours with a light version, high contrast, reduced motion, Archivo font.
+- [x] 6.5 Removed: heatmap (5.1), thread colours (5.3; other threads are smaller trains now), dragging nodes, dagre.
+- [x] 6.6 CI passes on Windows and Linux; Node times include the time V8's profiler needs to restart.
+
 ## 7. Testing approach
-- **Unit tests** (mocha, plain Node, fast): everything in `src/core/` and `src/shared/` (Resolver, ActivityTracker, throttle, path normalisation including Windows cases, protocol guards, NDJSON splitter). These can run because the core never imports `vscode`.
+- **Unit tests** (mocha, plain Node, fast): everything in `src/core/` and `src/shared/` (Resolver, layout, live and debug state, path normalisation including Windows cases, protocol guards, NDJSON splitter). These can run because the core never imports `vscode`.
 - **Integration tests** (`@vscode/test-cli` + `@vscode/test-electron`): fixture workspaces in `test/fixtures/`:
   - `ts-basic` for the static map, using the built-in TS server, so it runs in CI with no extra extensions;
   - `node-debug` for debug mode, using built-in js-debug;
-  - `py-basic` for static Python mapping, which needs `ms-python.python` installed through the test-cli `installExtensions` option (a local opt-in suite, skipped in CI if that is flaky);
+  - `py-basic` for static Python mapping with the built-in mapper (no Python extension needed);
   - live mode end to end: spawn the tracer on `py-basic` and assert on the core's activity.
 - **Python** (`python -m unittest discover test/python`): tracer against a fake TCP server, covering stack correctness with exceptions, generators, async and threads, the filters, the exit code, and the untraced fallback. The CI matrix covers Python 3.9, 3.11 and 3.13.
-- **Webview**: the logic (fade maths, element diffing) lives in plain TS modules with unit tests. Rendering is checked by hand, with a short checklist in `test/MANUAL.md`.
+- **Webview**: the logic (fade maths, element diffing) lives in plain TS modules with unit tests. Rendering is checked by hand (F5).
 - **CI**: GitHub Actions on Ubuntu (with `xvfb-run`) and Windows. Steps: lint, `svelte-check`, build, unit, Python, integration.
 
 ## 8. Risks and mitigations
 | Risk | Mitigation |
 |---|---|
-| Huge graph becomes a hairball or slow | Activity drawn on an overlay canvas (never restyles the graph); file-level view first, expand on demand, external code hidden, folder filter, "only nodes that ran", fcose run once and positions cached |
+| Huge graph becomes a hairball or slow | Activity drawn on an overlay canvas (never restyles the graph); files map first with at most 12 folder lines, a file opens on demand, external code hidden, folder filter, "only what ran" |
 | Call hierarchy slow or incomplete (Pylance indexing, dynamic calls) | Background crawl with cache and progress; retries during warm-up; runtime edges fill the gaps |
 | Event flood in tight loops | Tracer-side caps with exact stacks and counts; 30 Hz throttle in the core; the webview animates state, not individual events |
-| Tracer overhead | DISABLE outside the project; ids interned per code object; batching; benchmark fixture tracked from phase 4; sampling mode as a later option |
+| Tracer overhead | DISABLE outside the project; ids interned per code object; batching; benchmark fixture tracked from phase 4; `counts` and `sampled` live modes |
 | Wrong frame→node mapping | Resolve by file + line containment, fall back to the file node; unit tests with nested functions, decorators and lambdas |
 | Windows vs Linux differences | Paths normalised at the boundaries; no shell-specific npm scripts (node scripts only); CI on both; tree-kill on Windows; CRLF-safe NDJSON splitter |
 | Local socket hijacked by another process | Bind to 127.0.0.1 only, random token, one connection per run |
@@ -200,65 +209,43 @@ Result (2026-12-19):
 | Svelte major-version API changes | Pin Svelte 5; the graph logic stays in plain TS modules, so Svelte remains a thin UI layer |
 
 ## 9. Open questions
-- Publisher ID and whether the marketplace name "Tracewave" is free: needed only in phase 5. MIT licence assumed.
+- Whether the Marketplace name "Tracewave" is free (shown at upload). Publisher: `DE9856`. Licence: MIT.
+- Activate when debugging starts? (Now the map must be opened first.)
 
 
 ## 10. Repo structure
 ```
-Tracewave/                      (user runs git init here)
-├── package.json                manifest (commands, settings, contributes) + npm scripts
-├── esbuild.mjs                 two bundles: extension (node) and webview (browser + Svelte)
-├── tsconfig.json               strict base config for src/extension, src/core, src/shared
-├── tsconfig.webview.json       DOM lib, for src/webview
-├── svelte.config.js            Svelte 5 settings (runes, CSS emitted to a file)
-├── eslint.config.mjs · .prettierrc
-├── .vscode-test.mjs            @vscode/test-cli config (one fixture workspace per suite)
-├── .vscode/                    launch.json, tasks.json, extensions.json
-├── .github/workflows/ci.yml    Ubuntu + Windows matrix
-├── .gitignore · .vscodeignore · LICENSE · README.md · CHANGELOG.md
-├── CLAUDE.md · PLAN.md
-├── media/                      icon, static assets for the webview
-├── scripts/                    small cross-platform node scripts (clean, bench)
+Tracewave/
+├── package.json                manifest (commands, settings) + npm scripts
+├── esbuild.mjs                 bundles: extension, webview, Node tracer, tests
+├── tsconfig*.json · svelte.config.js · eslint.config.mjs · .vscode-test.mjs
+├── .vscode/                    F5 launch config and tasks
+├── .github/workflows/ci.yml    Windows + Ubuntu
+├── README.md · CHANGELOG.md · CLAUDE.md · PLAN.md · LICENSE
+├── media/                      icon, README GIFs, Archivo font
+├── scripts/                    small cross-platform node scripts
 ├── src/
 │   ├── extension.ts            activate/deactivate: wiring only
-│   ├── shared/                 imported by both bundles; no vscode, no DOM
-│   │   ├── model.ts            MapNode, MapEdge, RunEvent, Frame
-│   │   └── protocol.ts         webview message types, guards, PROTOCOL_VERSION
-│   ├── core/                   pure TS, no vscode import, unit-tested in Node
-│   │   ├── graph-store.ts      nodes, edges, per-file index, file-level aggregation
-│   │   ├── resolver.ts         (file, line | name) → NodeId
-│   │   ├── activity.ts         per-thread stacks, recent set, counts, runtime edges
-│   │   ├── throttle.ts         ~30 Hz coalescing scheduler
-│   │   ├── event-bus.ts        small typed emitter
-│   │   └── paths.ts            path normalisation (POSIX, drive letters, case)
+│   ├── shared/                 both bundles; no vscode, no DOM
+│   │   ├── model.ts · protocol.ts      graph types; webview messages
+│   │   ├── metro/              transit-map layout, rides, labels
+│   │   ├── sentence.ts         the status sentence
+│   │   └── graph-view.ts · activity-view.ts · search.ts · stall-detector.ts
+│   ├── core/                   pure TS, unit-tested in Node
+│   │   ├── static-graph.ts · resolver.ts · graph-diff.ts       the project map
+│   │   ├── debug-state.ts · live-session.ts · ndjson.ts        what is running
+│   │   ├── recording.ts · replay.ts · compare.ts               recordings
+│   │   └── paths.ts · glob.ts · pool.ts · demo.ts
 │   ├── extension/              everything that imports vscode
-│   │   ├── map-panel.ts        webview panel, HTML/CSP/nonce, messaging, serializer
-│   │   ├── static-mapper.ts    symbol + call-hierarchy crawl
-│   │   ├── map-cache.ts        per-file persisted cache
-│   │   ├── debug-tracker.ts    DAP tracker factory
-│   │   ├── decorations.ts      running-line decoration
-│   │   ├── config.ts · log.ts  typed settings; LogOutputChannel "Tracewave"
-│   │   └── live/
-│   │       ├── server.ts       TCP server, token check, NDJSON splitter
-│   │       ├── launcher.ts     spawn + Pseudoterminal + stop/tree-kill
-│   │       └── python-env.ts   interpreter discovery
+│   │   ├── map-panel.ts · map-host.ts          webview panel; what it shows
+│   │   ├── static-mapper.ts · python-mapper.ts · map-cache.ts
+│   │   ├── debug-tracker.ts · replay-controller.ts · decorations.ts
+│   │   └── live/               local server, launcher, interpreter discovery
+│   ├── node-tracer/            preload + inspector worker for Node programs
 │   └── webview/
-│       ├── main.ts             entry: mounts App, routes messages
-│       ├── App.svelte          layout: toolbar, graph, status line
-│       ├── components/         Graph.svelte (owns Cytoscape), Toolbar, Legend, Timeline (phase 5)
-│       ├── graph/              cy-setup.ts (styles, layout), highlight.ts (glow/fade loop), expand.ts
-│       ├── state.svelte.ts     UI-only runes state (mode, filters, selection)
-│       └── vscode-api.ts       typed postMessage, getState/setState
-├── python/tracewave_tracer/    shipped in the .vsix and put on PYTHONPATH by the launcher
-│   ├── __init__.py · __main__.py   CLI and target runner
-│   ├── client.py               socket, flusher thread, encoding, line sampling
-│   ├── backend_monitoring.py   sys.monitoring (3.12+)
-│   ├── backend_setprofile.py   fallback for 3.9–3.11 (not "profile.py": that name clashes with the stdlib module)
-│   └── filters.py              project-root and site-packages checks
-└── test/
-    ├── unit/                   mocha, plain Node
-    ├── integration/            test-electron suites
-    ├── python/                 unittest for the tracer
-    ├── fixtures/               py-basic, py-threads, py-bench, ts-basic, node-debug
-    └── MANUAL.md               manual webview checklist
+│       ├── App.svelte          map, status bar, side lists, replay
+│       ├── components/         Graph, StatusBar, Search, Slowest, Compare, Timeline
+│       └── graph/              controller, track (map), train (activity), theme, layer
+├── python/tracewave_tracer/    Python tracer and mapper, standard library only
+└── test/                       unit, integration, python, fixtures
 ```

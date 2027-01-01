@@ -10,7 +10,7 @@ Tracewave: VS Code extension ("See your code run"): project call map + live exec
 - Plan: `.project-memory/PLAN.md`, step 5 (publishing); step 14 checklist partly done.
 - Done: steps 0-18; redesign pushed (0a017fa). Linux CI + Node timing fixes pushed (654686e), CI green on Windows and Linux.
 - In progress: nothing.
-- Next: 1. user uploads `tracewave-0.1.0.vsix` at marketplace.visualstudio.com/manage 2. user commits and pushes the publisher ID 3. remaining checks in `handoff.md`; Open VSX later (optional)
+- Next: 1. user commits and pushes the docs update 2. user uploads the latest `tracewave-0.1.0.vsix` at marketplace.visualstudio.com/manage (publisher DE9856) 3. remaining checks in `handoff.md`; Open VSX later (optional)
 - Blockers / open questions: train lags the sentence by up to ~2 s at ~0.6 s per step (fix offered); activate on debug start?
 - Updated: 2027-01-01, Claude
 

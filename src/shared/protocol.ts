@@ -41,7 +41,7 @@ export interface RunStateMessage {
 
 export interface ThreadStack {
   thread: number;
-  /** Thread name, when the runtime reports one (shown in the legend). */
+  /** Thread name, when the runtime reports one. */
   name?: string;
   /** Top first. */
   frames: NodeId[];

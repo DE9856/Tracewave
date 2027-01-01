@@ -284,14 +284,14 @@
           "type": "number",
           "default": 3,
           "minimum": 0,
-          "markdownDescription": "While code runs, mark a function as **stuck?** when its thread's call stack hasn't changed and no calls happened for this many seconds (an endless loop, or waiting on input, a lock or the network). Not used while the debugger is paused. `0` turns it off.",
+          "markdownDescription": "While code runs, warn that a function is busy or waiting when its thread's call stack hasn't changed and no calls happened for this many seconds (an endless loop, or waiting on input, a lock or the network). Not used while the debugger is paused. `0` turns it off.",
           "order": 8
         },
         "tracewave.loopSeconds": {
           "type": "number",
           "default": 10,
           "minimum": 0,
-          "markdownDescription": "While code runs, mark a function as **looping?** when it has stayed on the call stack this many seconds and its thread only calls functions it already called (an endless loop that calls helpers). A long batch job or a server's main loop also shows it. `0` turns it off.",
+          "markdownDescription": "While code runs, warn that a function is looping when it has stayed on the call stack this many seconds and its thread only calls functions it already called (an endless loop that calls helpers). A long batch job or a server's main loop also shows it. `0` turns it off.",
           "order": 9
         }
       }
