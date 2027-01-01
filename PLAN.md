@@ -162,7 +162,7 @@ Built-in Python mapper (added in phase 4, user's choice, 2026-12-19): when no la
 - [x] 5.2 Record a run to `.tracewave.jsonl` (graph snapshot + events); replay it with `Timeline.svelte` (play, pause, scrub, speed).
 - [x] 5.3 Thread colours and a legend.
 - [x] 5.4 Filters (by folder, "only nodes that ran") and a pass over the settings.
-- [ ] 5.5 Icon, README with a GIF, marketplace metadata; `vsce package` + `ovsx publish`. The user owns the publisher accounts and runs the publish step. (Done: icon, README with two GIFs, changelog, metadata, publisher `DE9856`, repository URL, `npm run package`. Left for the user: the upload.)
+- [x] 5.5 Icon, README with a GIF, marketplace metadata; `vsce package` + `ovsx publish`. The user owns the publisher accounts and runs the publish step. (Done: icon, README with two GIFs, changelog, metadata, publisher `DE9856`, repository URL, `npm run package`. Published on the VS Code Marketplace 2027-01-01; Open VSX not done.)
 
 Result (2026-12-19):
 - Heatmap and thread colours are drawn on the overlay canvas (no Cytoscape restyle); counts live in MapHost so a reloaded panel gets them back (`heat/reset`). Heat is log-scaled, summed into collapsed files.

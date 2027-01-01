@@ -6,11 +6,11 @@ Asked about the project's past? If the answer isn't below or in a topic file, se
 Tracewave: VS Code extension ("See your code run"): project call map + live execution glow. TS + esbuild, Svelte 5 + Cytoscape webview, stdlib Python tracer in `python/`. Conventions and commands: `CLAUDE.md`; full plan: `PLAN.md` (repo root).
 
 ## Current work
-- Goal: publish 0.1.0 with the transit-map redesign.
-- Plan: `.project-memory/PLAN.md`, step 5 (publishing); step 14 checklist partly done.
+- Goal: 0.1.0 is live on the Marketplace (2027-01-01); collect feedback, plan 0.1.1.
+- Plan: `.project-memory/PLAN.md`, step 14 (remaining manual checks); step 5 done except optional Open VSX.
 - Done: steps 0-18; redesign pushed (0a017fa). Linux CI + Node timing fixes pushed (654686e), CI green on Windows and Linux.
 - In progress: nothing.
-- Next: 1. user commits and pushes the train fix 2. user uploads the latest `tracewave-0.1.0.vsix` at marketplace.visualstudio.com/manage (publisher DE9856) 3. remaining checks in `handoff.md`; Open VSX later (optional)
+- Next: 1. user installs from the Marketplace and tries it 2. optional: git tag v0.1.0 + GitHub release, Open VSX 3. remaining checks in `handoff.md`
 - Blockers / open questions: activate on debug start?
 - Updated: 2027-01-01, Claude
 
