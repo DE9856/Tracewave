@@ -84,6 +84,26 @@ export function rideTime(length: number): number {
   return length < 1 ? 320 : Math.min(1100, Math.max(420, length * 1.7));
 }
 
+/** Later than this behind the program, the train goes at full speed. */
+const LATE = 600;
+const FASTEST = 0.3;
+const SHORTEST_RIDE = 180;
+
+/**
+ * How much of its normal time the train takes when it is `late` milliseconds behind the program:
+ * 1 when it keeps up, less the further it falls behind.
+ */
+export function pace(late: number): number {
+  const behind = Math.min(1, Math.max(0, late) / LATE);
+  return 1 - (1 - FASTEST) * behind;
+}
+
+/** Milliseconds a ride takes when it sets off `late`: quicker, but never too quick to see. */
+export function ridePaced(length: number, late: number): number {
+  const time = rideTime(length);
+  return Math.min(time, Math.max(SHORTEST_RIDE, time * pace(late)));
+}
+
 export function ease(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }

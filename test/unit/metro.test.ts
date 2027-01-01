@@ -6,7 +6,15 @@ import { layoutFiles } from '../../src/shared/metro/files-layout';
 import { folderLines, MAX_LINES } from '../../src/shared/metro/folders';
 import { layoutFunctions } from '../../src/shared/metro/functions-layout';
 import { lineBlocks, placeLabels } from '../../src/shared/metro/labels';
-import { litAt, pickNext, planRide, routeOf } from '../../src/shared/metro/ride';
+import {
+  litAt,
+  pace,
+  pickNext,
+  planRide,
+  ridePaced,
+  rideTime,
+  routeOf,
+} from '../../src/shared/metro/ride';
 import {
   leg,
   lengthOf,
@@ -233,6 +241,32 @@ describe('train rides', () => {
     assert.deepEqual([fast.next?.key, fast.rest.length, fast.busy], ['a', 0, true]);
     assert.equal(pickNext(['', 'a', '', '', 'b', ''].map(k)).next?.key, 'b');
     assert.equal(pickNext(['', '', '', ''].map(k)).next?.key, '');
+  });
+});
+
+describe('train pace', () => {
+  it('takes its time when it keeps up, and hurries when it is late', () => {
+    assert.equal(pace(0), 1);
+    assert.equal(ridePaced(400, 0), rideTime(400));
+    assert.ok(pace(300) < 1 && pace(300) > pace(600));
+    assert.equal(pace(5000), pace(600), 'never faster than full speed');
+    assert.ok(ridePaced(1, 5000) >= 180, 'a hop stays visible');
+  });
+
+  it('stays close to a program that calls something every 600 ms', () => {
+    const DWELL = 380;
+    for (const length of [60, 250, 650]) {
+      let free = 0;
+      let worst = 0;
+      for (let call = 0; call < 50; call++) {
+        const at = call * 600;
+        const start = Math.max(at, free);
+        const arrived = start + ridePaced(length, start - at);
+        worst = Math.max(worst, arrived - at);
+        free = arrived + DWELL * pace(arrived - (at + 600));
+      }
+      assert.ok(worst < 1150, `${length}: ${Math.round(worst)} ms behind`);
+    }
   });
 });
 

@@ -4,9 +4,10 @@ import { lineBlocks, placeLabels, type Box, type Labelled } from '../../shared/m
 import {
   ease,
   litAt,
+  pace,
   pickNext,
   planRide,
-  rideTime,
+  ridePaced,
   routeOf,
   type Ride,
 } from '../../shared/metro/ride';
@@ -35,7 +36,10 @@ const LAST = 6;
 
 /** One call stack, as the map shows it. */
 interface Stack {
+  /** The same for stacks with the same route, whatever line is running. */
   key: string;
+  /** When the program got here. */
+  at: number;
   /** Stations, outermost first. */
   stops: NodeId[];
   /** The running function, which may have no station of its own. */
@@ -63,7 +67,14 @@ export interface TrainSource {
   failure(id: NodeId): string | undefined;
 }
 
-const EMPTY: Stack = { key: '', stops: [], top: undefined, line: undefined, inside: new Map() };
+const EMPTY: Stack = {
+  key: '',
+  at: 0,
+  stops: [],
+  top: undefined,
+  line: undefined,
+  inside: new Map(),
+};
 
 /**
  * Everything that moves, on its own canvas above Cytoscape: the lit call path, the train riding
@@ -118,14 +129,16 @@ export class TrainLayer {
       if (id !== undefined) this.seen.set(id, now);
     }
     const [main, ...others] = activity.stacks;
-    const stack = main ? this.read(main.frames, main.line) : EMPTY;
+    const stack = { ...(main ? this.read(main.frames, main.line) : EMPTY), at: now };
     if (stack.key !== this.latest) {
       this.latest = stack.key;
       this.waiting.push(stack);
       if (this.waiting.length > 200) this.waiting.splice(0, 100);
-    } else if (stack.top !== undefined && activity.touched.some((t) => t.node === stack.top)) {
+    } else {
+      this.keepUp(stack);
       // The same function again: the train has nowhere to go, so it pulses.
-      if (now - this.pulseAt > PULSE) this.pulseAt = now;
+      const again = stack.top !== undefined && activity.touched.some((t) => t.node === stack.top);
+      if (again && now - this.pulseAt > PULSE) this.pulseAt = now;
     }
     this.others = others.map((s) => this.read(s.frames, s.line)).filter((s) => s.stops.length > 0);
     this.layer.redraw();
@@ -135,7 +148,7 @@ export class TrainLayer {
   finish(): void {
     this.others = [];
     this.waiting = this.waiting.slice(-LAST);
-    if (this.latest !== '') this.waiting.push(EMPTY);
+    if (this.latest !== '') this.waiting.push({ ...EMPTY, at: performance.now() });
     this.latest = '';
     this.layer.redraw();
   }
@@ -190,6 +203,27 @@ export class TrainLayer {
     this.layer.dispose();
   }
 
+  /** The same calls as last time, perhaps on another line: only the sentence changes. */
+  private keepUp(stack: Stack): void {
+    const { line } = stack;
+    const last = this.waiting.at(-1);
+    if (last) {
+      last.line = line;
+      return;
+    }
+    const at = this.ride?.to ?? this.shown;
+    if (at.key !== stack.key) {
+      // The train hopped to a busier stack before; the program has settled here since.
+      if (stack.key !== '') this.waiting.push(stack);
+      return;
+    }
+    if (at.line === line) return;
+    const moved = { ...at, line };
+    if (this.ride) this.ride.to = moved;
+    else this.shown = moved;
+    this.onStep(step(moved));
+  }
+
   private read(frames: readonly NodeId[], line: number | undefined): Stack {
     if (frames.length === 0) return EMPTY;
     const stops: NodeId[] = [];
@@ -201,7 +235,7 @@ export class TrainLayer {
       inside.set(id, frame);
     }
     const top = frames[0];
-    return { key: [top ?? '', line ?? '', ...stops].join('\n'), stops, top, line, inside };
+    return { key: [top ?? '', ...stops].join('\n'), at: 0, stops, top, line, inside };
   }
 
   /** Moves the train along; returns the lit route. */
@@ -211,7 +245,9 @@ export class TrainLayer {
       if (t < 1) return litAt(this.ride.plan, ease(Math.max(0, t)));
       this.shown = this.ride.to;
       this.ride = undefined;
-      this.restUntil = now + (now < this.busyUntil ? DWELL.fast : DWELL.slow);
+      const next = this.waiting[0];
+      const rest = DWELL.slow * (next ? pace(now - next.at) : 1);
+      this.restUntil = now + (now < this.busyUntil ? DWELL.fast : rest);
     }
     if (this.waiting.length > 0 && now >= this.restUntil) {
       const { next, rest, busy } = pickNext(this.waiting);
@@ -219,7 +255,7 @@ export class TrainLayer {
       if (busy) this.busyUntil = now + AFTERGLOW;
       if (next) {
         const plan = planRide(scene, this.shown.stops, next.stops);
-        const time = rideTime(plan.length);
+        const time = ridePaced(plan.length, now - next.at);
         this.ride = {
           plan,
           to: next,
